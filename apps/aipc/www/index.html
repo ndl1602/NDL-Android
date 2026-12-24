@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070d1a" />
+  <title>AIPC — Trợ Lý AI AG</title>
+  <link rel="stylesheet" href="./ag.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-box">AG</div>
+      <div>
+        <div class="brand-row">
+          <span class="brand-title">Trợ Lý AI AG</span>
+          <span class="tier-pill" id="tierPill">PRO HD</span>
+        </div>
+        <div class="brand-sub" id="statusSub">Sẵn sàng 24/7 • AI Di Động &amp; Điều Khiển PC</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <button class="icon-btn" id="ttsAutoBtn" title="Tự động đọc câu trả lời AI">🔊</button>
+      <button class="icon-btn" id="themeBtn" title="Đổi giao diện Sáng / Tối">🌙</button>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- TAB 1: TRỢ LÝ AI AG DI ĐỘNG (Works immediately out of the box!) -->
+    <section class="pane active" id="pane-ai">
+      <div class="hero-strip">
+        <div>
+          <div class="hero-title">🤖 Trợ Lý AI AG Trực Tuyến 24/7</div>
+          <div class="hero-desc">Ra lệnh giọng nói tiếng Việt, soạn thảo, phân tích ảnh &amp; giải quyết công việc tức thì — hoạt động độc lập cả khi chưa bật PC.</div>
+        </div>
+        <button class="btn btn-sm btn-ghost" id="btnClearChat">🧹 Mới</button>
+      </div>
+
+      <div class="chips-row" id="quickPrompts">
+        <button class="chip" data-q="Viết giúp mình 1 bài đăng bán hàng thu hút trên Facebook kèm lời kêu gọi hành động">✍️ Viết bài bán hàng</button>
+        <button class="chip" data-q="Lên kịch bản video TikTok 45 giây thật cuốn hút từ giây đầu tiên về chủ đề công nghệ AI">🎬 Kịch bản TikTok</button>
+        <button class="chip" data-q="Gợi ý kế hoạch làm việc hiệu quả trong ngày và cách ưu tiên việc quan trọng">📋 Kế hoạch trong ngày</button>
+        <button class="chip" data-q="Soạn giúp mình 1 email lịch sự, chuyên nghiệp gửi đối tác/khách hàng">📧 Soạn Email</button>
+      </div>
+
+      <div class="chat-box" id="chatBox"></div>
+
+      <div id="imgPreviewBar" class="img-prev hidden">
+        <img id="imgPreviewEl" alt="Ảnh đính kèm" />
+        <span id="imgPreviewName">Đã chọn ảnh</span>
+        <button id="btnRemoveImg" type="button">✕</button>
+      </div>
+
+      <div class="chat-composer">
+        <button class="comp-btn" id="btnPickImg" type="button" title="Đính kèm ảnh / hóa đơn">📷</button>
+        <textarea id="chatInput" rows="1" placeholder="Nhắn hoặc bấm 🎙️ nói với Trợ Lý AG..."></textarea>
+        <button class="comp-btn mic" id="btnVoiceChat" type="button" title="Nói tiếng Việt">🎙️</button>
+        <button class="comp-btn send" id="btnSendChat" type="button" title="Gửi">➤</button>
+      </div>
+      <input id="imgFileInput" type="file" accept="image/*" hidden />
+    </section>
+
+    <!-- TAB 2: KẾT NỐI PC & XEM LIVE AG HD -->
+    <section class="pane" id="pane-pc">
+      <div id="offlineBanner" class="alert-amber hidden">
+        ⚡ Máy tính vừa ngắt kết nối hoặc đã đổi link 4G/5G mới. Hãy bấm <b>Quét mã QR</b> hoặc <b>Dò Wi-Fi</b> bên dưới để nối lại ngay!
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>🖥️ Kết Nối Máy Tính &amp; Xem Live AG</h2>
+            <p>Điều khiển Windows 10/11 từ xa qua Wi-Fi hoặc 4G/5G, xem màn hình Live Trợ Lý AG nét căng HD &amp; mượt FPS.</p>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:10px;">
+          <button class="btn btn-primary" id="btnScanQr" type="button">📷 Quét Mã QR PC</button>
+          <button class="btn btn-blue" id="btnScanLan" type="button">📡 Tự Tìm PC Wi-Fi</button>
+        </div>
+
+        <label>Hoặc nhập địa chỉ IP Wi-Fi / Link 4G/5G của máy tính</label>
+        <input id="pcUrlInput" type="url" placeholder="VD: 192.168.1.12 hoặc https://xxx.trycloudflare.com" />
+        <div class="row" style="margin-top:8px;">
+          <input id="pcNameInput" type="text" placeholder="Tên gợi nhớ (VD: PC Văn Phòng)" style="flex:1;" />
+          <button class="btn btn-green" id="btnAddPc" type="button">➕ Lưu &amp; Mở</button>
+        </div>
+        <div id="lanScanStatus" class="hint-txt"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head-inline">
+          <h3>💻 Danh Sách Máy Tính Đã Lưu</h3>
+          <button class="btn btn-sm btn-ghost" id="btnRefreshPcs" type="button">🔄 Kiểm tra</button>
+        </div>
+        <div id="pcList"></div>
+      </div>
+
+      <div class="card subtle">
+        <h3>⚡ 3 Bước Kết Nối Máy Tính Trong 30 Giây</h3>
+        <ol class="steps-ol">
+          <li>Mở <b>AIPC.exe</b> trên máy tính Windows 10/11 (tải bộ cài PC trong đơn hàng của bạn tại LuongAI Store).</li>
+          <li>Trên giao diện AIPC PC, bấm nút <b>Mã QR Điều Khiển 4G/5G</b>.</li>
+          <li>Trên điện thoại này, bấm <b>📷 Quét Mã QR PC</b> → điều khiển toàn bộ máy tính &amp; xem Live màn hình AG nét căng!</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- TAB 3: PHIÊN DỊCH GIỌNG NÓI 2 CHIỀU & TTS -->
+    <section class="pane" id="pane-trans">
+      <div class="card">
+        <div class="card-head">
+          <h2>🌐 Phiên Dịch Giọng Nói 2 Chiều Siêu Tốc</h2>
+          <p>Nói 1 chạm — tự động dịch chuẩn ngữ cảnh &amp; phát loa giọng bản xứ tức thì.</p>
+        </div>
+
+        <label>Chọn ngôn ngữ giao tiếp với Tiếng Việt</label>
+        <select id="transLangSel">
+          <option value="en-US|Tiếng Anh">🇬🇧 Tiếng Việt ↔ Tiếng Anh (English)</option>
+          <option value="zh-CN|Tiếng Trung">🇨🇳 Tiếng Việt ↔ Tiếng Trung (中文)</option>
+          <option value="ja-JP|Tiếng Nhật">🇯🇵 Tiếng Việt ↔ Tiếng Nhật (日本語)</option>
+          <option value="ko-KR|Tiếng Hàn">🇰🇷 Tiếng Việt ↔ Tiếng Hàn (한국어)</option>
+          <option value="fr-FR|Tiếng Pháp">🇫🇷 Tiếng Việt ↔ Tiếng Pháp (Français)</option>
+          <option value="th-TH|Tiếng Thái">🇹🇭 Tiếng Việt ↔ Tiếng Thái (ไทย)</option>
+        </select>
+
+        <div class="grid-2" style="margin-top:10px;">
+          <button class="btn btn-primary" id="btnSpeakVi" type="button">🎙️ Nói Tiếng Việt</button>
+          <button class="btn btn-green" id="btnSpeakForeign" type="button">🎙️ Nói Tiếng Anh</button>
+        </div>
+
+        <div class="row" style="margin-top:10px;">
+          <input id="transTextInput" type="text" placeholder="Hoặc gõ câu cần dịch nhanh..." />
+          <button class="btn btn-blue" id="btnDoTransText" type="button">Dịch</button>
+        </div>
+
+        <div id="transResultBox" class="trans-res hidden">
+          <div class="trans-src" id="transSrcTxt"></div>
+          <div class="trans-dst" id="transDstTxt"></div>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn btn-sm btn-blue" id="btnReplayTrans" type="button">🔊 Nghe lại</button>
+            <button class="btn btn-sm btn-ghost" id="btnCopyTrans" type="button">📋 Sao chép</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>📖 Đọc Thoại Văn Bản Tự Nhiên (TTS)</h2>
+          <p>Dán tin tức, tài liệu hoặc sách để điện thoại đọc rảnh tay rõ ràng.</p>
+        </div>
+        <textarea id="ttsReadInput" rows="4" placeholder="Dán văn bản tiếng Việt hoặc tiếng Anh cần nghe đọc vào đây..."></textarea>
+        <div class="row" style="margin-top:10px; justify-content:space-between;">
+          <select id="ttsRateSel" style="width:auto;">
+            <option value="0.9">Tốc độ 0.9x (Chậm rõ)</option>
+            <option value="1.05" selected>Tốc độ 1.0x (Tự nhiên)</option>
+            <option value="1.22">Tốc độ 1.2x (Nhanh)</option>
+            <option value="1.4">Tốc độ 1.4x (Lướt nhanh)</option>
+          </select>
+          <div class="row">
+            <button class="btn btn-primary" id="btnPlayTts" type="button">▶️ Đọc Ngay</button>
+            <button class="btn btn-ghost" id="btnStopTts" type="button">⏹ Dừng</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BẢN QUYỀN & CÀI ĐẶT -->
+    <section class="pane" id="pane-cfg">
+      <div class="card">
+        <div class="card-head">
+          <h2 id="editionHeadline">🔑 Bản Quyền &amp; Cấu Hình Thiết Bị</h2>
+          <p id="editionDesc">Phiên bản Android tối ưu riêng theo cấu hình máy của bạn.</p>
+        </div>
+
+        <div id="licStatusBox" class="lic-badge unverified">Chưa kích hoạt License Key (Đang dùng chế độ miễn phí)</div>
+
+        <label>License Key chính hãng (Mua tại LuongAI Store)</label>
+        <input id="licKeyInput" type="text" placeholder="Dán mã AIPC-... vào đây" />
+        <div class="row" style="margin-top:8px;">
+          <button class="btn btn-green" id="btnVerifyKey" type="button" style="flex:1;">✅ Kích Hoạt Bản Quyền</button>
+          <button class="btn btn-ghost" id="btnOpenStore" type="button">🛍️ Mua Key</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>⚡ Cấu Hình AI &amp; Chất Lượng Xem Live AG</h2>
+          <p>Mặc định ứng dụng đã có sẵn Cloud AI miễn phí. Bạn có thể gắn thêm Gemini API Key riêng để đọc ảnh Vision không giới hạn.</p>
+        </div>
+
+        <label>Chất lượng mặc định khi Xem Live Màn Hình AG</label>
+        <select id="liveQualSel">
+          <option value="hd">✨ HD Nét Căng (1080p • Cân bằng độ nét &amp; 30 FPS)</option>
+          <option value="ultra">💎 Siêu Nét 1:1 (4:4:4 Chroma • Đọc rõ code &amp; chữ nhỏ)</option>
+          <option value="balanced">⚡ Mượt Tốc Độ Cao (Nhẹ RAM &amp; mượt trên máy tầm trung)</option>
+          <option value="fast">📶 Tiết Kiệm 4G (Khi sóng yếu)</option>
+        </select>
+
+        <label style="margin-top:10px;">Gemini API Key cá nhân (Tùy chọn — dùng cho đọc ảnh AI)</label>
+        <input id="geminiKeyInput" type="password" placeholder="AIzaSy... (Để trống vẫn dùng Cloud AI miễn phí)" />
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-primary" id="btnSaveCfg" type="button" style="flex:1;">💾 Lưu Cài Đặt</button>
+          <button class="btn btn-ghost" id="btnGetGeminiKey" type="button">🔑 Lấy Key Free</button>
+        </div>
+      </div>
+
+      <div class="card subtle" style="text-align:center;">
+        <div style="font-weight:800; font-size:14px; margin-bottom:6px;">Cần hỗ trợ cài đặt &amp; kết nối PC 1-1?</div>
+        <div class="grid-2" style="margin-top:8px;">
+          <button class="btn btn-blue" id="btnZaloSupport" type="button">🔵 Zalo: 0376.011.602</button>
+          <button class="btn btn-ghost" id="btnGuideWeb" type="button">📖 Hướng dẫn chi tiết</button>
+        </div>
+        <div class="copy-foot">© 2026 AIPC — Bản quyền thuộc về Nguyễn Đức Lương</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- QR Scanner Modal -->
+  <div id="qrModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="card-head-inline">
+        <h3>📷 Quét Mã QR Từ Máy Tính</h3>
+        <button class="btn btn-sm btn-ghost" id="btnCloseQr" type="button">Đóng</button>
+      </div>
+      <div class="qr-video-wrap">
+        <video id="qrVideo" playsinline muted autoplay></video>
+        <div class="qr-target"></div>
+      </div>
+      <p id="qrHintTxt" class="hint-txt" style="text-align:center; margin-top:8px;">Hướng camera vào mã QR 4G/5G trên phần mềm AIPC máy tính...</p>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn btn-blue" id="btnPickQrImg" type="button" style="flex:1;">🖼️ Chọn ảnh chụp QR</button>
+      </div>
+      <input id="qrImgInput" type="file" accept="image/*" hidden />
+    </div>
+  </div>
+
+  <!-- Fixed 4-Tab Bottom Navigation -->
+  <nav class="tabbar">
+    <button class="tab-item active" data-tab="ai" type="button">
+      <span class="ti">🤖</span><span>Trợ Lý AI</span>
+    </button>
+    <button class="tab-item" data-tab="pc" type="button">
+      <span class="ti">🖥️</span><span>Kết Nối PC</span>
+    </button>
+    <button class="tab-item" data-tab="trans" type="button">
+      <span class="ti">🌐</span><span>Dịch &amp; TTS</span>
+    </button>
+    <button class="tab-item" data-tab="cfg" type="button">
+      <span class="ti">🔑</span><span>Bản Quyền</span>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="./ndl-bridge.js"></script>
+  <script src="./ag.js"></script>
+</body>
+</html>

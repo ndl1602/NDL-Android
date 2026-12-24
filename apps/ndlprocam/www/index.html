@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#000000" />
+<title>NDLPro Cam</title>
+<link rel="stylesheet" href="./cam.css" />
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+  <div id="grid" class="grid hidden"><i></i><i></i><i></i><i></i></div>
+  <div id="focusRing" class="focus-ring"></div>
+  <div id="countdown" class="countdown"></div>
+  <div id="recBadge" class="rec-badge hidden">● REC <span id="recTime">00:00</span></div>
+
+  <header class="topbar">
+    <button class="tb" id="btnTorch" title="Đèn">⚡<small>TẮT</small></button>
+    <button class="tb" id="btnGrid" title="Lưới">#<small>LƯỚI</small></button>
+    <button class="tb" id="btnTimer" title="Hẹn giờ">⏱<small>0s</small></button>
+    <button class="tb" id="btnRatio" title="Tỉ lệ">▭<small>4:3</small></button>
+    <button class="tb" id="btnFrame" title="Khung">▣<small>KHÔNG</small></button>
+    <button class="tb" id="btnPro" title="Chỉnh tay">PRO</button>
+  </header>
+  <div id="tierBadge" class="tier-badge"></div>
+
+  <div id="proPanel" class="pro-panel hidden">
+    <label>Cường độ LUT <b id="vIntensity">100%</b><input type="range" id="sIntensity" min="0" max="100" value="100" /></label>
+    <label>Phơi sáng <b id="vExposure">0.0</b><input type="range" id="sExposure" min="-20" max="20" value="0" /></label>
+    <label>Nhiệt độ <b id="vTemp">0</b><input type="range" id="sTemp" min="-100" max="100" value="0" /></label>
+    <label>Tương phản <b id="vContrast">0</b><input type="range" id="sContrast" min="-50" max="50" value="0" /></label>
+    <label>Bão hoà <b id="vSat">0</b><input type="range" id="sSat" min="-100" max="100" value="0" /></label>
+    <label>Tối góc <b id="vVignette">0</b><input type="range" id="sVignette" min="0" max="100" value="0" /></label>
+    <label class="pro-only">Hạt film <b id="vGrain">0</b><input type="range" id="sGrain" min="0" max="100" value="0" /></label>
+    <label class="pro-only">Loang sáng <b id="vBloom">0</b><input type="range" id="sBloom" min="0" max="100" value="0" /></label>
+    <div class="pro-actions">
+      <button id="btnReset">Đặt lại</button>
+      <button id="btnImport">+ Nhập .cube</button>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="zoom-row" id="zoomRow">
+      <button data-z="1" class="active">1x</button><button data-z="2">2x</button><button data-z="3">3x</button>
+    </div>
+    <div class="lut-strip" id="lutStrip"></div>
+    <div class="modes"><button data-mode="photo" class="active">ẢNH</button><button data-mode="video">VIDEO</button></div>
+    <div class="controls">
+      <button class="thumb" id="btnThumb"><img id="thumbImg" alt="" /></button>
+      <button class="shutter" id="btnShutter"><span></span></button>
+      <button class="flip" id="btnFlip">⟲</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <div id="permBox" class="perm hidden">
+    <div>
+      <h2>NDLPro Cam</h2>
+      <p id="permMsg">Cho phép truy cập Camera để bắt đầu chụp ảnh màu film 3D LUT.</p>
+      <button id="btnStart">Bật Camera</button>
+    </div>
+  </div>
+  <div id="viewer" class="viewer hidden"><img id="viewerImg" alt="" /><video id="viewerVid" controls playsinline></video><button id="viewerClose">✕</button></div>
+  <input id="cubeInput" type="file" accept=".cube,.CUBE,text/plain,application/octet-stream" hidden />
+  <video id="src" playsinline muted autoplay></video>
+</div>
+<script src="./ndl-bridge.js"></script>
+<script src="./luts.js"></script>
+<script src="./cam.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Android signing keys & secrets (NEVER commit)
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
+
+# Build outputs & binaries
+build/
+dist/
+*.apk
+*.aab
+*.log
