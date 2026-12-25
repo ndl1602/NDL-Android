@@ -378,6 +378,7 @@
     var el = $("lutStrip"); el.innerHTML = "";
     allLuts().forEach(function (l) {
       var d = document.createElement("button"); d.className = "lut" + (l.id === state.lut ? " active" : "");
+      d.dataset.id = l.id;
       d.innerHTML = '<div class="sw" style="background:linear-gradient(135deg,' + l.accent[0] + "," + l.accent[1] + ')"></div><span></span>';
       d.querySelector("span").textContent = l.name;
       d.onclick = function () { selectLut(l.id); };
@@ -385,10 +386,16 @@
     });
     var act = el.querySelector(".active"); if (act) act.scrollIntoView({ inline: "center", block: "nearest" });
   }
-  function selectLut(id) {
+  function selectLut(id, silent) {
     state.lut = id; persist(); uploadLut(id);
-    document.querySelectorAll(".lut").forEach(function (b, i) { b.classList.toggle("active", allLuts()[i].id === id); });
-    toast(lutName());
+    var activeBtn = null;
+    document.querySelectorAll(".lut").forEach(function (b) {
+      var on = b.dataset.id === id;
+      b.classList.toggle("active", on);
+      if (on) activeBtn = b;
+    });
+    if (activeBtn) { try { activeBtn.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); } catch (e) {} }
+    if (!silent) toast(lutName());
   }
 
   // ---------------- Controls ----------------
@@ -404,6 +411,103 @@
   $("btnReset").onclick = function () { Object.assign(state, { intensity: 100, exposure: 0, temp: 0, contrast: 0, sat: 0, vignette: 0, grain: 0, bloom: 0 }); syncSliders(); persist(); };
   $("btnPro").onclick = function () { var p = $("proPanel"); p.classList.toggle("hidden"); this.classList.toggle("on", !p.classList.contains("hidden")); };
   $("btnImport").onclick = function () { $("cubeInput").click(); };
+
+  // ---------------- AI Auto-Director ----------------
+  var aiLastResult = null, aiActiveIdx = 0, aiRunSeq = 0, aiAutoInterval = 0, aiContinuous = false;
+  function applyAiVariant(idx, silent) {
+    if (!aiLastResult || !aiLastResult.variants || !aiLastResult.variants[idx]) return;
+    aiActiveIdx = idx;
+    var v = aiLastResult.variants[idx];
+    state.intensity = v.intensity;
+    state.exposure = v.exposure;
+    state.temp = v.temp;
+    state.contrast = v.contrast;
+    state.sat = v.sat;
+    state.vignette = v.vignette;
+    state.grain = IS_PRO ? v.grain : 0;
+    state.bloom = IS_PRO ? v.bloom : 0;
+    selectLut(v.lut, true);
+    syncSliders();
+    persist();
+    renderAiHud();
+    if (!silent) toast("✨ " + v.lutName);
+  }
+  function renderAiHud() {
+    if (!aiLastResult) return;
+    $("aiHud").classList.remove("hidden");
+    $("btnAiCam").classList.add("on");
+    $("aiHudBadge").textContent = "✨ " + (aiLastResult.source === "cloud" ? aiLastResult.model : "AI 429 LUTs");
+    $("aiHudScene").textContent = aiLastResult.scene || "Đã tối ưu cảnh";
+    $("aiAutoToggle").classList.toggle("on", aiContinuous);
+    var box = $("aiVariants");
+    box.innerHTML = "";
+    (aiLastResult.variants || []).forEach(function (v, idx) {
+      var b = document.createElement("button");
+      b.className = "ai-var-btn" + (idx === aiActiveIdx ? " active" : "");
+      var st = document.createElement("strong"); st.textContent = v.label || ("Kiểu " + (idx + 1));
+      var sm = document.createElement("small"); sm.textContent = v.lutName || v.lut;
+      b.appendChild(st); b.appendChild(sm);
+      b.onclick = function () { applyAiVariant(idx, false); };
+      box.appendChild(b);
+    });
+  }
+  function runAiDirector(useCloud, silent) {
+    if (!window.NDLProCamAI) return toast("AI Engine chưa sẵn sàng");
+    if (!running || video.readyState < 2 || !video.videoWidth) return toast("Chờ camera sẵn sàng...");
+    var seq = ++aiRunSeq;
+    $("btnAiCam").classList.add("loading");
+    window.NDLProCamAI.optimizeFrame(video, {
+      isPro: IS_PRO,
+      useCloud: useCloud !== false,
+      onInstant: function (instantRes) {
+        if (seq !== aiRunSeq) return;
+        aiLastResult = instantRes;
+        applyAiVariant(0, silent);
+      },
+    }).then(function (finalRes) {
+      if (seq !== aiRunSeq) return;
+      $("btnAiCam").classList.remove("loading");
+      if (finalRes && finalRes.source === "cloud") {
+        aiLastResult = finalRes;
+        applyAiVariant(0, silent);
+        if (!silent) toast("✨ Vision AI (" + finalRes.model + "): " + finalRes.active.lutName);
+      }
+    }).catch(function () {
+      if (seq === aiRunSeq) $("btnAiCam").classList.remove("loading");
+    });
+  }
+  function stopAiContinuous() {
+    aiContinuous = false;
+    if (aiAutoInterval) { clearInterval(aiAutoInterval); aiAutoInterval = 0; }
+    if ($("aiAutoToggle")) $("aiAutoToggle").classList.remove("on");
+  }
+  if ($("btnAiCam")) {
+    $("btnAiCam").onclick = function () { runAiDirector(true, false); };
+  }
+  if ($("aiAutoToggle")) {
+    $("aiAutoToggle").onclick = function () {
+      if (aiContinuous) {
+        stopAiContinuous();
+        toast("Đã tắt AI tự động liên tục");
+      } else {
+        aiContinuous = true;
+        $("aiAutoToggle").classList.add("on");
+        toast("Bật AI tự thích nghi khung cảnh (3.5s)");
+        runAiDirector(false, true);
+        aiAutoInterval = setInterval(function () {
+          if (running && !recorder && !busy) runAiDirector(false, true);
+        }, 3500);
+      }
+    };
+  }
+  if ($("aiHudClose")) {
+    $("aiHudClose").onclick = function () {
+      stopAiContinuous();
+      $("aiHud").classList.add("hidden");
+      $("btnAiCam").classList.remove("on");
+    };
+  }
+
   $("cubeInput").onchange = function (e) {
     var f = e.target.files && e.target.files[0]; if (!f) return;
     f.text().then(function (text) {
@@ -486,11 +590,12 @@
   });
 
   // Android lifecycle hooks (called by native shell)
-  window.NDLOnPause = function () { if (recorder) stopRec(); stopCamera(); };
+  window.NDLOnPause = function () { stopAiContinuous(); if (recorder) stopRec(); stopCamera(); };
   window.NDLOnResume = function () { if (!running && $("permBox").classList.contains("hidden")) startCamera(); };
   window.NDLOnBack = function () {
     if (!$("viewer").classList.contains("hidden")) { closeViewer(); return true; }
     if (!$("proPanel").classList.contains("hidden")) { $("btnPro").click(); return true; }
+    if (!$("aiHud").classList.contains("hidden")) { $("aiHudClose").click(); return true; }
     return false;
   };
   document.addEventListener("visibilitychange", function () { if (document.hidden) window.NDLOnPause(); else window.NDLOnResume(); });

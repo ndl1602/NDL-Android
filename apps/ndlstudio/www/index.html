@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#090a0d" />
-  <title>NDL Studio — Pro Camera, Lightroom &amp; 150 LUTs</title>
+  <title>NDL Studio — Pro Camera, 429 LUTs &amp; 300 Preset Lightroom</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NDL Studio" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=7.1" />
+  <link rel="stylesheet" href="./styles.css?v=10.0" />
 </head>
 <body class="state-home">
   <!-- TOP PRO HEADER (ADOBE LIGHTROOM / BLACKMAGIC STYLE) -->
@@ -25,7 +25,7 @@
         <img src="./icon.svg" alt="NDL Studio" class="brand-logo-img" />
         <div class="brand-text">
           <div class="brand-title">NDL Studio <span class="pro-tag">PRO</span></div>
-          <div class="brand-sub">165 LUTs · 16 Logs · Live Camera</div>
+          <div class="brand-sub">429 LUTs · 300 Preset LR · 16 Logs</div>
         </div>
       </div>
 
@@ -37,6 +37,10 @@
     </div>
 
     <div class="top-actions">
+      <button id="btnTplTop" class="btn btn-ghost hide-mobile" title="AI Tạo Video theo mẫu Intro / Bản tin / Reels">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15"/></svg>
+        <span>AI Video Mẫu</span>
+      </button>
       <button id="btnLiveCamTop" class="btn btn-ghost" title="Mở Camera chụp & quay Live LUT">
         <svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span class="hide-mobile">Camera</span>
@@ -61,6 +65,8 @@
 
   <!-- HIDDEN FILE INPUTS -->
   <input id="mediaInput" type="file" multiple accept="image/*,video/*,.arw,.ARW,.dng,.DNG,.cr2,.nef,.raf,.mp4,.mov,.webm" hidden />
+  <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
+  <input id="refColorInput" type="file" accept="image/*" hidden />
   <input id="cubeInput" type="file" multiple accept=".cube,.CUBE" hidden />
   <video id="sourceVideo" playsinline muted crossorigin="anonymous" hidden></video>
 
@@ -83,15 +89,16 @@
         <div id="secLutLibrary" class="section-block">
           <div class="section-head">
             <span class="section-title">Presets &amp; 3D LUTs</span>
-            <div style="display:flex; gap:6px;">
+            <div style="display:flex; gap:5px;">
               <button id="btnToggleSearch" class="icon-btn-sm show-mobile-only" title="Tìm LUT" aria-label="Tìm">
                 <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               </button>
+              <button id="btnLrPack" class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" title="Tải 300 Preset Lightroom (.xmp), 264 LUT (.cube) &amp; 36 bộ tối ưu thiết bị">Kho 300 LR</button>
               <button id="btnImportCube" class="btn btn-sm">+ .cube</button>
             </div>
           </div>
 
-          <input id="lutSearch" type="search" class="lut-search" placeholder="Tìm LUT (Portra, X100VI, Leica, Da đẹp, 2383...)" />
+          <input id="lutSearch" type="search" class="lut-search" placeholder="Tìm LUT (Hàn Quốc, Đà Lạt, Áo Dài, Portra, Leica, Đêm...)" />
 
           <div class="slider-row" style="margin-bottom: 11px;">
             <div class="slider-head">
@@ -104,6 +111,7 @@
           <div id="catTabs" class="cat-tabs">
             <button class="cat-tab cat-tab-match" data-cat="match">Hợp ảnh này</button>
             <button class="cat-tab cat-tab-zve" data-cat="zve10">ZV-E10</button>
+            <button class="cat-tab cat-tab-lr" data-cat="lightroom">Bộ VN (264)</button>
             <button class="cat-tab active" data-cat="all">Tất cả</button>
             <button class="cat-tab" data-cat="portrait">Chân dung</button>
             <button class="cat-tab" data-cat="wedding">Cưới</button>
@@ -115,6 +123,7 @@
             <button class="cat-tab" data-cat="custom">.cube</button>
             <button class="cat-tab" data-cat="fav">★</button>
           </div>
+          <div id="lrThemeRow" class="lr-theme-row" style="display:none;"></div>
 
           <div id="lutGrid" class="lut-grid"></div>
           <div id="lutDesc" class="lut-active-desc" style="display:none;"></div>
@@ -158,13 +167,29 @@
               </div>
               <div class="hero-cam-copy">
                 <strong>Pro Camera Live LUT</strong>
-                <small>Chụp ảnh &amp; quay video áp 165 LUTs trực tiếp</small>
+                <small>Chụp ảnh &amp; quay video áp 429 LUTs trực tiếp</small>
               </div>
               <span class="hero-live-dot">LIVE</span>
+            </button>
+
+            <button id="btnDropTemplate" class="hero-card hero-card-tpl">
+              <div class="hero-ico-wrap hero-ico-tpl">
+                <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><polygon points="10 8 15 10.5 10 13"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
+              <div class="hero-cam-copy">
+                <strong>AI Tạo Video Theo Mẫu</strong>
+                <small>Intro Bản Tin · Tổng Kết · Reels · Trailer · Thay ảnh/chữ</small>
+              </div>
+              <span class="hero-ai-dot">AI PRO</span>
             </button>
           </div>
 
           <div class="hero-sub-actions">
+            <button id="btnImportFolderHero" class="btn btn-sm" title="Nhập nguyên thư mục ảnh từ thẻ nhớ Sony ZV-E10">📁 Thư mục thẻ nhớ</button>
+            <button id="btnPastePhotoHero" class="btn btn-sm" title="Dán ảnh đã copy (Ctrl+V)">📋 Dán ảnh</button>
+            <button id="btnImportUrlHero" class="btn btn-sm" title="Thu thập ảnh trực tiếp từ Link URL web">🌐 Từ Link URL</button>
+          </div>
+          <div class="hero-sub-actions" style="margin-top:6px;">
             <button id="btnSample" class="btn btn-sm">Thử ảnh mẫu</button>
             <button id="btnSampleVideo" class="btn btn-sm">Thử video mẫu</button>
             <button id="btnZveGuideHero" class="btn btn-sm btn-zve-pill">Sổ tay ZV-E10</button>
@@ -261,6 +286,9 @@
             </div>
           </div>
 
+          <!-- Live Video Title / Lower-Third Preview Overlay -->
+          <div id="vidTitleOverlay" class="vid-title-overlay"></div>
+
           <!-- Dual LUT Side-by-Side Compare Top Pill -->
           <div id="dualLutBar" class="dual-lut-bar">
             <span class="dual-lbl">So sánh:</span>
@@ -339,9 +367,9 @@
       <!-- LEICA / BLACKMAGIC PRO CAMERA BOTTOM DECK -->
       <div id="cameraBar" class="camera-bar">
         <div class="cam-top-strip">
-          <button id="btnCamLutDrawer" class="cam-look-pill" title="Chọn nhanh 165 LUTs">
+          <button id="btnCamLutDrawer" class="cam-look-pill" title="Chọn nhanh 429 LUTs">
             <span class="cam-look-dot"></span>
-            <span id="camLookName" class="cam-look-text">165 LUTs</span>
+            <span id="camLookName" class="cam-look-text">429 LUTs</span>
             <svg class="ic" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
           </button>
           <button id="btnCamPose" class="cam-mini-pill" title="Gợi ý tạo dáng & căn khung">
@@ -385,20 +413,35 @@
           <button id="btnMute" class="icon-btn-sm" title="Bật/Tắt tiếng">
             <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
           </button>
-          <select id="videoSpeed" class="btn btn-sm" style="padding:4px 7px;">
+          <select id="videoSpeed" class="btn btn-sm" style="padding:4px 7px;" title="Tốc độ phát & xuất Video">
+            <option value="0.25">0.25x</option>
             <option value="0.5">0.5x</option>
             <option value="1" selected>1.0x</option>
             <option value="1.5">1.5x</option>
             <option value="2">2.0x</option>
+            <option value="4">4.0x</option>
           </select>
           <button id="btnSnapFrame" class="btn btn-sm" title="Chụp ảnh từ khung hình">Chụp Frame</button>
         </div>
         <div class="trim-row">
-          <span>Cắt đoạn:</span>
+          <span>Cắt:</span>
           <label>Từ <input id="trimStart" class="trim-input" type="number" min="0" step="0.1" value="0" />s</label>
           <label>Đến <input id="trimEnd" class="trim-input" type="number" min="0" step="0.1" value="0" />s</label>
-          <button id="btnSetTrimIn" class="btn btn-sm">Đặt đầu</button>
-          <button id="btnSetTrimOut" class="btn btn-sm">Đặt cuối</button>
+          <button id="btnSetTrimIn" class="btn btn-sm">Đầu</button>
+          <button id="btnSetTrimOut" class="btn btn-sm">Cuối</button>
+          <label class="vid-chk"><input id="chkVidCinema" type="checkbox" /> 2.39:1</label>
+          <label class="vid-chk"><input id="chkVidFade" type="checkbox" /> Fade</label>
+          <button id="btnVidBgm" class="btn btn-sm" title="Ghép nhạc nền MP3 vào Video">+ Nhạc MP3</button>
+          <input id="vidBgmInput" type="file" accept="audio/*" hidden />
+        </div>
+        <div class="vid-fx-row">
+          <input id="vidTitleInput" type="text" class="lut-search vid-title-inp" placeholder="Chữ / Tiêu đề chèn lên Video (VD: TỔNG KẾT 2026)..." />
+          <select id="vidTitleStyle" class="btn btn-sm" style="padding:4px 7px;">
+            <option value="news">Kiểu Bản Tin</option>
+            <option value="cinema">Kiểu Điện Ảnh</option>
+            <option value="minimal">Kiểu Tối Giản</option>
+            <option value="bold">Kiểu Đậm Giữa</option>
+          </select>
         </div>
       </div>
 
@@ -440,8 +483,45 @@
           </div>
           <button id="btnAiAuto" class="btn btn-ai" style="width:100%; margin-bottom:8px;">
             <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9z"/></svg>
-            <span>AI Tự động cân màu &amp; sáng</span>
+            <span>AI Vision Tự Tối Ưu Toàn Diện (LUT + Thông số)</span>
           </button>
+
+          <!-- AI VISION AUTO-MASTER RESULT & 3 CURATED 1-TAP VARIANTS -->
+          <div id="aiMasterCard" class="ai-master-card" style="display:none;">
+            <div class="ai-master-head">
+              <span id="aiMasterBadge" class="ai-master-badge">✨ AI Vision</span>
+              <span id="aiMasterScene" class="ai-master-scene"></span>
+            </div>
+            <div id="aiMasterReason" class="ai-master-reason"></div>
+            <div id="aiMasterVariants" class="ai-master-variants"></div>
+          </div>
+
+          <!-- REAL CLOUD VISION AI COLORIST PROMPT BAR -->
+          <div class="ai-prompt-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+              <div class="ai-sub-lbl" style="margin:0;">✨ Ra Lệnh Cho AI Vision Chỉnh Màu</div>
+              <button id="btnGeminiKey" class="btn btn-sm" style="padding:1px 6px; font-size:10px;" title="Tùy chọn nhập Google Gemini API Key để nâng cấp lên Gemini Helium Vision">🔑 Gemini</button>
+            </div>
+            <div style="display:flex; gap:5px;">
+              <input id="aiColorPrompt" type="text" class="lut-search" style="margin:0; flex:1; height:29px;" placeholder="VD: phim Nhật trong trẻo, ấm nắng chiều, tạp chí sang..." />
+              <button id="btnAiPromptGrade" class="btn btn-ai btn-sm" style="height:29px;">Chỉnh</button>
+            </div>
+            <div id="aiGradeReason" class="ai-grade-reason" style="display:none;"></div>
+          </div>
+
+          <!-- MULTI-SOURCE REFERENCE COLOR TRANSFER (MATCH ANY PHOTO) -->
+          <div class="ai-ref-box">
+            <div class="ai-sub-lbl" style="margin-top:0;">🎨 Khớp Màu Theo Ảnh Mẫu (Đa nguồn)</div>
+            <div class="ai-ref-btns">
+              <button id="btnRefFile" class="btn btn-sm" title="Chọn 1 ảnh mẫu đẹp từ máy để sao chép tông màu">Từ máy</button>
+              <button id="btnRefPaste" class="btn btn-sm" title="Dán ảnh mẫu đã Copy (Pinterest/FB/Web)">Dán ảnh</button>
+              <button id="btnRefUrl" class="btn btn-sm" title="Dán link URL ảnh mẫu từ web">Link URL</button>
+            </div>
+            <div id="refMatchResult" class="ai-ref-result" style="display:none;">
+              <img id="refThumbImg" alt="" />
+              <span id="refMatchText"></span>
+            </div>
+          </div>
 
           <label class="toggle-row kit-toggle">
             <span style="font-size:11.5px;"><strong>Fix Lens Kit 16-50mm OSS</strong><br/><small style="color:var(--text-2);">Khử tối góc · sửa méo · khử viền tím</small></span>
@@ -926,13 +1006,114 @@
         </div>
       </div>
 
-      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:7px;">
         <button id="btnDoExportCube" class="btn" style="width:100%;">Xuất công thức thành file .cube (33×33×33)</button>
+        <button id="btnDoExportXmp" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">Xuất công thức thành Preset Lightroom (.xmp)</button>
+        <button id="btnOpenLrPackFromExport" class="btn btn-sm" style="width:100%;">📦 Mở Kho 300 Preset Lightroom (.xmp) &amp; 264 LUT (.cube)</button>
       </div>
 
       <div class="modal-actions" style="justify-content:space-between; align-items:center;">
         <span style="font-size:10.5px; color:var(--text-2);">© 2026 Nguyễn Đức Lương</span>
         <button id="btnCloseExport" class="btn">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI MOTION VIDEO TEMPLATE STUDIO MODAL (AFTER EFFECTS LITE + AI DIRECTOR) -->
+  <div id="tplStudioModal" class="modal-backdrop">
+    <div class="modal tpl-modal">
+      <div class="tpl-modal-head">
+        <div>
+          <h3>🎬 AI Motion Video Studio</h3>
+          <p style="margin:0;">Tạo Video Intro Bản Tin, Tổng Kết, Reels, Trailer bằng AI — thay Ảnh, Video, Logo &amp; Chữ tự do, xuất MP4 60fps.</p>
+        </div>
+        <button id="btnCloseTplStudio" class="btn btn-sm">Đóng</button>
+      </div>
+
+      <!-- AI DIRECTOR PROMPT BAR -->
+      <div class="tpl-ai-bar">
+        <input id="tplAiPrompt" type="text" class="lut-search" style="margin:0; flex:1;" placeholder='Gõ bất kỳ mẫu nào bạn muốn (VD: "Intro bản tin thể thao xanh lá", "Khai trương quán trà sữa pastel", "Bản tin công an tổng kết 2026")...' />
+        <button id="btnTplAiGen" class="btn btn-ai">✨ AI Tự Thiết Kế Mẫu</button>
+      </div>
+      <div id="tplAiReason" class="tpl-ai-reason" style="display:none;"></div>
+
+      <div class="tpl-workspace">
+        <!-- LEFT: LIVE 60FPS PREVIEW STAGE -->
+        <div class="tpl-stage-col">
+          <div class="tpl-canvas-box">
+            <canvas id="tplCanvas" width="1280" height="720"></canvas>
+          </div>
+          <div class="tpl-transport">
+            <button id="btnTplPlay" class="btn btn-primary btn-sm">⏸ Tạm dừng</button>
+            <span id="tplTimeLbl" class="video-time">00:00 / 00:10</span>
+            <select id="tplRatio" class="btn btn-sm" style="padding:3px 7px;">
+              <option value="16:9">16:9 Ngang (Bản tin / YT)</option>
+              <option value="9:16">9:16 Dọc (TikTok / Reels)</option>
+              <option value="1:1">1:1 Vuông</option>
+            </select>
+            <button id="btnTplExport" class="btn btn-ai btn-sm">⬇ Xuất Video MP4</button>
+          </div>
+
+          <!-- 8 PRO TEMPLATES STRIP -->
+          <div class="tpl-sec-lbl">Chọn mẫu hiệu ứng (8 mẫu After Effects Pro):</div>
+          <div id="tplGrid" class="tpl-grid"></div>
+        </div>
+
+        <!-- RIGHT: ESSENTIAL GRAPHICS (REPLACE MEDIA, LOGO, TEXT, COLOR, MUSIC) -->
+        <div class="tpl-ctrl-col">
+          <div class="tpl-sec-lbl">1. Ảnh, Video &amp; Logo của bạn</div>
+          <div class="tpl-media-btns">
+            <button id="btnTplAddMedia" class="btn btn-sm">+ Ảnh / Video</button>
+            <button id="btnTplAddUrl" class="btn btn-sm">+ Từ Link URL</button>
+            <button id="btnTplAddLogo" class="btn btn-sm">+ Logo / Huy hiệu</button>
+            <button id="btnTplAddBgm" class="btn btn-sm">+ Nhạc MP3</button>
+          </div>
+          <input id="tplMediaInput" type="file" multiple accept="image/*,video/*" hidden />
+          <input id="tplLogoInput" type="file" accept="image/*" hidden />
+          <input id="tplBgmInput" type="file" accept="audio/*" hidden />
+          <div id="tplMediaStrip" class="tpl-media-strip">
+            <span style="font-size:11px; color:var(--text-2);">Chưa thêm ảnh/video — đang dùng nền 3D studio (hoặc bấm + Ảnh/Video để ghép cảnh của bạn).</span>
+          </div>
+
+          <div class="tpl-sec-lbl" style="margin-top:10px;">2. Nội dung chữ &amp; Phong cách</div>
+          <div class="tpl-field">
+            <label>Tiêu đề chính (lớn)</label>
+            <input id="tplTitle" type="text" class="lut-search" style="margin:0;" value="TỔNG KẾT 2026" />
+          </div>
+          <div class="tpl-field">
+            <label>Tiêu đề phụ</label>
+            <input id="tplSub" type="text" class="lut-search" style="margin:0;" value="BẢN TIN CHUYÊN ĐỀ · VÌ DÂN PHỤC VỤ" />
+          </div>
+          <div class="tpl-field">
+            <label>Chữ chạy / Footer</label>
+            <input id="tplFooter" type="text" class="lut-search" style="margin:0;" value="CHƯƠNG TRÌNH TRUYỀN HÌNH ĐẶC BIỆT · NDL STUDIO PRO" />
+          </div>
+          <div class="tpl-field">
+            <label>Chú thích từng cảnh (cách nhau bằng dấu |)</label>
+            <input id="tplCaptions" type="text" class="lut-search" style="margin:0;" value="DẤU ẤN NỔI BẬT | NHỮNG CON SỐ ẤN TƯỢNG | VÌ NHÂN DÂN PHỤC VỤ" />
+          </div>
+          <div class="tpl-two-col">
+            <div class="tpl-field">
+              <label>Màu chủ đạo</label>
+              <input id="tplAccent" type="color" value="#dc2626" style="width:100%; height:30px; border:1px solid var(--border); border-radius:6px; background:var(--bg-stage);" />
+            </div>
+            <div class="tpl-field">
+              <label>Nhịp cảnh (<span id="tplDurVal">2.6s</span>)</label>
+              <input id="tplSceneDur" type="range" min="1.2" max="5.0" step="0.2" value="2.6" />
+            </div>
+          </div>
+          <div class="tpl-field">
+            <label>Nhạc nền AI (tự động ghép khi xuất MP4)</label>
+            <select id="tplBgmStyle" class="exp-dest-select" style="width:100%;">
+              <option value="broadcast">🥁 Bản Tin Hào Hùng (AI Synth)</option>
+              <option value="epic">🎻 Điện Ảnh Epic / Hội Nghị</option>
+              <option value="chill">🎹 Vlog / Du lịch Chill</option>
+              <option value="beat">⚡ Beat TikTok / Quảng Cáo</option>
+              <option value="custom">🎵 Dùng file MP3 bạn đã tải lên</option>
+              <option value="none">🔇 Không nhạc nền</option>
+            </select>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -947,6 +1128,32 @@
       <div class="modal-actions" style="justify-content:space-between; align-items:center;">
         <button id="btnZveApplyLut" class="btn btn-ai btn-sm">✨ Áp màu gợi ý vào ảnh</button>
         <button id="btnCloseZveGuide" class="btn btn-primary">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KHO 300 PRESET LIGHTROOM (.XMP) & 264 LUT (.CUBE) TIẾNG VIỆT MODAL -->
+  <div id="lrPackModal" class="modal-backdrop">
+    <div class="modal lr-pack-modal">
+      <h3>Kho 300 Preset Lightroom (.xmp) &amp; 264 LUT (.cube) Tiếng Việt</h3>
+      <p>Toàn bộ 264 màu Tiếng Việt đã được đồng bộ thẳng vào thư viện LUT của NDL Studio (tab <strong>Bộ VN (264)</strong>). Tại đây bạn có thể tải trọn gói <code>.zip</code> cho Lightroom / CapCut hoặc áp trực tiếp 36 bộ tối ưu máy ảnh &amp; điện thoại:</p>
+
+      <div class="lr-pack-hero">
+        <button id="btnLrDlAllXmp" class="btn btn-primary" style="width:100%;">⬇ Tải 300 Preset Lightroom (.zip · .xmp)</button>
+        <button id="btnLrDlAllCube" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">⬇ Tải 264 LUT (.zip · 17³)</button>
+      </div>
+
+      <div class="lr-pack-tabs">
+        <button id="btnLrTabThemes" class="btn btn-primary btn-sm">14 Chủ đề màu (264 màu)</button>
+        <button id="btnLrTabDevices" class="btn btn-sm">36 Bộ Máy ảnh, ĐT &amp; Ánh sáng (Nhóm 15)</button>
+      </div>
+
+      <input id="lrPackSearch" type="search" class="lut-search" style="margin-bottom:8px;" placeholder="Tìm nhanh chủ đề hoặc thiết bị (Sony, Canon, Fujifilm, iPhone, Samsung, Đèn vàng...)" />
+      <div id="lrPackList" class="lr-pack-list"></div>
+
+      <div class="modal-actions" style="justify-content:space-between; align-items:center; margin-top:10px;">
+        <span style="font-size:10.5px; color:var(--text-2);">Cài Lightroom: File → Import Profiles &amp; Presets → chọn thẳng file .zip</span>
+        <button id="btnCloseLrPack" class="btn btn-primary">Đóng</button>
       </div>
     </div>
   </div>
@@ -978,11 +1185,13 @@
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
-  <script src="./ndl-bridge.js"></script><script src="./ndl-tier.js"></script><script src="./luts.js?v=7.1"></script>
-  <script src="./webgl.js?v=7.1"></script>
-  <script src="./curve.js?v=7.1"></script>
-  <script src="./ai.js?v=7.1"></script>
-  <script src="./watermark.js?v=7.1"></script>
-  <script src="./app.js?v=7.1"></script>
+  <script src="./ndl-bridge.js"></script><script src="./ndl-tier.js"></script><script src="./luts.js?v=11.0"></script>
+  <script src="./lightroom-pack.js?v=11.0"></script>
+  <script src="./webgl.js?v=11.0"></script>
+  <script src="./curve.js?v=11.0"></script>
+  <script src="./ai.js?v=11.0"></script>
+  <script src="./watermark.js?v=11.0"></script>
+  <script src="./templates.js?v=11.0"></script>
+  <script src="./app.js?v=11.0"></script>
 </body>
 </html>

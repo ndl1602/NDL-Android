@@ -21,6 +21,7 @@
     <button class="tb" id="btnTimer" title="Hẹn giờ">⏱<small>0s</small></button>
     <button class="tb" id="btnRatio" title="Tỉ lệ">▭<small>4:3</small></button>
     <button class="tb" id="btnFrame" title="Khung">▣<small>KHÔNG</small></button>
+    <button class="tb" id="btnAiCam" title="AI Tự tối ưu màu &amp; thông số">✨<small>AI AUTO</small></button>
     <button class="tb" id="btnPro" title="Chỉnh tay">PRO</button>
   </header>
   <div id="tierBadge" class="tier-badge"></div>
@@ -41,6 +42,17 @@
   </div>
 
   <div class="bottom">
+    <div id="aiHud" class="ai-hud hidden">
+      <div class="ai-hud-top">
+        <span id="aiHudBadge" class="ai-hud-badge">✨ AI Vision</span>
+        <span id="aiHudScene" class="ai-hud-scene">Đang phân tích cảnh...</span>
+        <div class="ai-hud-actions">
+          <button id="aiAutoToggle" class="ai-auto-pill" title="Tự động đổi màu khi di chuyển camera">AUTO</button>
+          <button id="aiHudClose" class="ai-hud-close" aria-label="Đóng">✕</button>
+        </div>
+      </div>
+      <div id="aiVariants" class="ai-variants"></div>
+    </div>
     <div class="zoom-row" id="zoomRow">
       <button data-z="1" class="active">1x</button><button data-z="2">2x</button><button data-z="3">3x</button>
     </div>
@@ -67,6 +79,8 @@
 </div>
 <script src="./ndl-bridge.js"></script>
 <script src="./luts.js"></script>
+<script src="./lightroom-pack.js"></script>
+<script src="./ai-cam.js"></script>
 <script src="./cam.js"></script>
 </body>
 </html>

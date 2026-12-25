@@ -76,6 +76,7 @@
   let activeHslBand = "orange";
   let mode = "photo"; // "photo" | "video"
   let activeCategory = "all";
+  let activeLrTheme = "all";
   let lutSearchQuery = "";
   let splitEnabled = false;
   let splitPos = 0.5;
@@ -148,10 +149,10 @@
 
   const renderer = new window.WebGLStudio.Renderer(mainCanvas);
 
-  // Offscreen mini-renderer for live LUT preview thumbnails
+  // Offscreen mini-renderer for ultra-fast single-pass LUT preview thumbnails
   const thumbCanvas = document.createElement("canvas");
-  thumbCanvas.width = 160;
-  thumbCanvas.height = 100;
+  thumbCanvas.width = 128;
+  thumbCanvas.height = 80;
   const thumbRenderer = new window.WebGLStudio.Renderer(thumbCanvas);
   let thumbSourceReady = false;
 
@@ -271,7 +272,7 @@
   let histTimer = null;
 
   function getInteractiveProxyLimit() {
-    return window.NDL_TIER === "lite" ? 1080 : (window.innerWidth <= 980 ? 1600 : 2048);
+    return window.innerWidth <= 980 ? 1440 : 2048;
   }
 
   function updateCameraHud() {
@@ -294,7 +295,7 @@
       if ($("hudLut")) $("hudLut").textContent = activeName;
     }
     if ($("camLookName")) {
-      $("camLookName").textContent = activeName || "165 LUTs";
+      $("camLookName").textContent = activeName || "429 LUTs";
     }
     if ($("hudFps")) {
       $("hudFps").textContent = String(camActualFps || camTargetFps || 30);
@@ -322,16 +323,14 @@
       compareLutActive: compareLutId !== "none",
       time: timeSeed,
     });
-    applyCanvasTransformVisual();
-    updateCropGuideOverlay();
-    updateCameraHud();
+    if (mode === "camera") updateCameraHud();
 
-    // Debounce histogram readback so slider dragging stays locked at 60-120fps!
+    // Debounce histogram readback so slider dragging stays locked at 120fps with zero layout reflow!
     if (window.innerWidth > 980) {
       clearTimeout(histTimer);
       histTimer = setTimeout(() => {
         if (renderer.hasImage && mode !== "camera") drawHistogram();
-      }, 130);
+      }, 150);
     }
   }
 
@@ -475,14 +474,15 @@
     }
   }
 
-  function triggerAiAutoEnhance() {
-    if (!renderer.hasImage) {
-      showToast("Hãy mở ảnh hoặc video trước khi dùng AI Auto!");
-      return;
+  function applyAiGradePatch(patch) {
+    if (!patch) return;
+    const clean = { ...patch };
+    const devFix = clean.deviceFix;
+    delete clean.deviceFix;
+    Object.assign(state, clean);
+    if (devFix && devFix !== "none" && window.LightroomPack) {
+      window.LightroomPack.applyDeviceToolkitToState(devFix, state);
     }
-    runAiAnalysisOnCurrentMedia();
-    const patch = window.AIStudio.computeAutoEnhance(lastAiStats);
-    Object.assign(state, patch);
     renderer.setProfileLUT(getActiveProfileLUT());
     renderer.setCreativeLUT(getActiveCreativeLUT());
     syncSlidersFromState();
@@ -490,15 +490,98 @@
     renderLutGrid();
     renderNow();
     pushHistory();
-    showToast(
-      lastAiStats?.isLikelySLog
-        ? "✨ AI phát hiện S-Log & đã tự cân màu + làm nét!"
-        : "✨ AI đã tự động cân bằng sáng, màu & làm nét!"
-    );
+  }
+
+  function renderAiMasterCard(result, activeIdx = 0) {
+    const card = $("aiMasterCard");
+    if (!card || !result) return;
+    card.style.display = "block";
+    if ($("aiMasterBadge")) {
+      $("aiMasterBadge").textContent = result.aiPowered
+        ? (result.vision ? `👁 ${result.model}` : `🤖 ${result.model}`)
+        : "⚡ AI 429-LUT";
+    }
+    if ($("aiMasterScene")) $("aiMasterScene").textContent = result.scene || "";
+    if ($("aiMasterReason")) $("aiMasterReason").textContent = result.reason || "";
+    const wrap = $("aiMasterVariants");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    (result.variants || []).forEach((v, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "ai-variant-btn" + (idx === activeIdx ? " active" : "");
+      btn.innerHTML = `<div class="ai-variant-title"><span>${v.label}</span><span style="color:#6ee7b7;">${v.lutIntensity || 80}%</span></div><div class="ai-variant-sub">🎨 ${v.lutName || v.lut}${v.note ? " · " + v.note : ""}</div>`;
+      btn.onclick = () => {
+        applyAiGradePatch(v.patch);
+        wrap.querySelectorAll(".ai-variant-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+        showToast(`✨ Đã chuyển sang: ${v.label} (${v.lutName || v.lut})`);
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  let aiAutoRunSeq = 0;
+  async function triggerAiAutoEnhance() {
+    if (!renderer.hasImage) {
+      showToast("Hãy mở ảnh hoặc video trước khi dùng AI Auto!");
+      return;
+    }
+    const seq = ++aiAutoRunSeq;
+    runAiAnalysisOnCurrentMedia();
+    const src = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
+    const camHint = $("expModel")?.value || $("exifPill")?.textContent || "auto";
+
+    // Step 1 (0ms): Instant On-Device 429-LUT Auto-Master (zero waiting!)
+    const instant = window.AIStudio.buildAutoMaster(lastAiStats, window.LUTEngine.BUILTIN_LUTS, "", camHint);
+    applyAiGradePatch(instant.patch);
+    renderAiMasterCard({ ...instant, aiPowered: false, model: "Đang quét Vision AI..." }, 0);
+    if ($("aiMasterBadge")) $("aiMasterBadge").textContent = "⏳ Đang quét Vision AI...";
+    showToast("✨ AI đã chọn LUT & cân sáng tức thì — đang tinh chỉnh bằng Vision AI...");
+
+    // Step 2 (~1.5s): Upgrade via Frontier Multimodal Vision AI seeing the actual photo pixels!
+    try {
+      const cloud = await window.AIStudio.requestCloudAiGrade(
+        "",
+        lastAiStats,
+        window.LUTEngine.BUILTIN_LUTS,
+        { source: src, cameraHint: camHint }
+      );
+      if (seq !== aiAutoRunSeq) return;
+      applyAiGradePatch(cloud.patch);
+      renderAiMasterCard(cloud, 0);
+      showToast(cloud.aiPowered ? `👁 ${cloud.model}: ${cloud.reason}` : `✨ ${cloud.reason}`);
+    } catch (_) {
+      if (seq === aiAutoRunSeq) renderAiMasterCard({ ...instant, aiPowered: false }, 0);
+    }
   }
 
   $("btnAiAuto").onclick = triggerAiAutoEnhance;
   $("btnAiTop").onclick = triggerAiAutoEnhance;
+
+  if ($("btnGeminiKey")) {
+    const syncGemBtn = () => {
+      const has = !!localStorage.getItem("ndl_gemini_key");
+      $("btnGeminiKey").style.borderColor = has ? "rgba(16,185,129,0.65)" : "";
+      $("btnGeminiKey").style.color = has ? "#6ee7b7" : "";
+      $("btnGeminiKey").textContent = has ? "🔑 Gemini ✓" : "🔑 Gemini";
+    };
+    syncGemBtn();
+    $("btnGeminiKey").onclick = () => {
+      const cur = localStorage.getItem("ndl_gemini_key") || "";
+      const val = prompt(
+        "Nhập Google Gemini API Key (tùy chọn) để nâng cấp lên Gemini Helium Vision.\nĐể trống rồi bấm OK để dùng Cloudflare Vision AI miễn phí mặc định:",
+        cur
+      );
+      if (val === null) return;
+      if (val.trim()) {
+        localStorage.setItem("ndl_gemini_key", val.trim());
+        showToast("🔑 Đã lưu Gemini Key — AI sẽ dùng Google Gemini Helium Vision!");
+      } else {
+        localStorage.removeItem("ndl_gemini_key");
+        showToast("Đã chuyển về Cloudflare Vision AI miễn phí mặc định.");
+      }
+      syncGemBtn();
+    };
+  }
 
   document.querySelectorAll("[data-aimode]").forEach((btn) => {
     btn.onclick = () => {
@@ -558,13 +641,13 @@
     const h = mediaEl.naturalHeight || mediaEl.videoHeight || mediaEl.height;
     if (!w || !h) return;
     const mini = document.createElement("canvas");
-    mini.width = 144;
-    mini.height = 90;
+    mini.width = 128;
+    mini.height = 80;
     const mctx = mini.getContext("2d");
-    const scale = Math.max(144 / w, 90 / h);
+    const scale = Math.max(128 / w, 80 / h);
     const dw = w * scale;
     const dh = h * scale;
-    mctx.drawImage(mediaEl, (144 - dw) / 2, (90 - dh) / 2, dw, dh);
+    mctx.drawImage(mediaEl, (128 - dw) / 2, (80 - dh) / 2, dw, dh);
     thumbRenderer.setImage(mini);
     thumbSourceReady = true;
     thumbGenId++;
@@ -577,13 +660,14 @@
     if (thumbCache.has(key)) return thumbCache.get(key);
     thumbRenderer.setProfileLUT(getActiveProfileLUT());
     thumbRenderer.setCreativeLUT(lutObj);
+    // Single-pass turbo thumbnail render (skips Pass 1 completely!)
     thumbRenderer.render({
       ...DEFAULT_STATE,
       profile: state.profile,
       lut: "preview",
       lutIntensity: 100,
-    });
-    const url = thumbCanvas.toDataURL("image/jpeg", 0.68);
+    }, { skipSpatial: true });
+    const url = thumbCanvas.toDataURL("image/jpeg", 0.58);
     thumbCache.set(key, url);
     return url;
   }
@@ -596,8 +680,8 @@
         thumbPumpActive = false;
         return;
       }
-      // Render 4 visible thumbnails per frame -> butter-smooth scrolling!
-      let budget = 4;
+      // Render 6 visible turbo thumbnails per frame -> instant smooth scrolling!
+      let budget = 6;
       while (budget-- > 0 && thumbQueue.length) {
         const job = thumbQueue.shift();
         if (!job.imgEl.isConnected) continue;
@@ -652,12 +736,16 @@
     let filtered = items.filter((it) => {
       if (q) {
         const pLabel = purposeMeta[it.bestFor]?.label || "";
-        const hay = `${it.name} ${it.badge || ""} ${it.desc || ""} ${pLabel}`.toLowerCase();
+        const hay = `${it.name} ${it.badge || ""} ${it.lrGroup || ""} ${it.desc || ""} ${pLabel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (it.id === "none") return activeCategory === "all" && !q;
       if (activeCategory === "all") return true;
       if (activeCategory === "fav") return favorites.has(it.id);
+      if (activeCategory === "lightroom") {
+        if (!it.isLightroomPack) return false;
+        return activeLrTheme === "all" || it.lrTheme === activeLrTheme;
+      }
       if (activeCategory === "portrait") return it.category === "portrait" || it.bestFor === "portrait";
       if (activeCategory === "match") {
         if (!lastAiStats) return it.bestFor === "portrait";
@@ -789,8 +877,7 @@
         pushHistory();
         document.querySelectorAll(".lut-card").forEach((el) => el.classList.remove("active"));
         card.classList.add("active");
-        lutDesc.style.display = "block";
-        lutDesc.innerHTML = `<strong>${item.name}</strong> — ${item.desc}`;
+        updateLutDescBox(item);
       };
 
       // Lightroom CC Hover Live Preview on PC (no click needed to preview LUTs!)
@@ -817,11 +904,40 @@
     if (!thumbObserver && thumbQueue.length) pumpThumbQueue();
 
     const activeItem = items.find((i) => i.id === state.lut);
-    if (activeItem && activeItem.id !== "none") {
-      lutDesc.style.display = "block";
-      lutDesc.innerHTML = `<strong>${activeItem.name}</strong> — ${activeItem.desc}`;
-    } else {
+    updateLutDescBox(activeItem);
+  }
+
+  function updateLutDescBox(item) {
+    if (!item || item.id === "none") {
       lutDesc.style.display = "none";
+      return;
+    }
+    lutDesc.style.display = "block";
+    lutDesc.innerHTML = `<strong>${item.name}</strong> — ${item.desc}`;
+    if (item.isLightroomPack && item.lrPreset && window.LightroomPack) {
+      const p = item.lrPreset;
+      const bar = document.createElement("div");
+      bar.className = "lut-desc-actions";
+      const btnXmp = document.createElement("button");
+      btnXmp.className = "btn btn-sm";
+      btnXmp.style.cssText = "border-color:rgba(16,185,129,0.45); color:#6ee7b7;";
+      btnXmp.textContent = "⬇ Tải .xmp Lightroom";
+      btnXmp.onclick = async () => {
+        const xml = window.LightroomPack.buildXmp(p);
+        const res = await saveBlob(new Blob([xml], { type: "application/rdf+xml;charset=utf-8" }), `${p.sl}.xmp`);
+        if (!res.cancelled) showToast(`Đã tải Preset Lightroom: ${p.sl}.xmp`);
+      };
+      const btnCube = document.createElement("button");
+      btnCube.className = "btn btn-sm";
+      btnCube.textContent = "⬇ Tải LUT .cube (33³)";
+      btnCube.onclick = async () => {
+        const cube = window.LightroomPack.buildCube(p, 33);
+        const res = await saveBlob(new Blob([cube], { type: "text/plain;charset=utf-8" }), `${p.sl}.cube`);
+        if (!res.cancelled) showToast(`Đã tải LUT 33³: ${p.sl}.cube`);
+      };
+      bar.appendChild(btnXmp);
+      bar.appendChild(btnCube);
+      lutDesc.appendChild(bar);
     }
   }
 
@@ -1189,11 +1305,41 @@
   };
 
   // --- Category Tabs & Search ---
+  function renderLrThemeRow() {
+    const row = $("lrThemeRow");
+    if (!row || !window.LightroomPack) return;
+    if (activeCategory !== "lightroom") {
+      row.style.display = "none";
+      return;
+    }
+    row.style.display = "flex";
+    const themes = window.LightroomPack.THEMES.filter((t) => t.id !== "15");
+    const shortMap = window.LightroomPack.THEME_SHORT || {};
+    const pills = [
+      { id: "all", label: "Tất cả (264)" },
+      ...themes.map((t) => ({ id: t.id, label: (shortMap[t.id] && shortMap[t.id].short) || t.group })),
+    ];
+    row.innerHTML = pills
+      .map(
+        (p) =>
+          `<button class="lr-theme-pill${activeLrTheme === p.id ? " active" : ""}" data-lrt="${p.id}">${p.label}</button>`
+      )
+      .join("");
+    row.querySelectorAll(".lr-theme-pill").forEach((btn) => {
+      btn.onclick = () => {
+        activeLrTheme = btn.dataset.lrt;
+        renderLrThemeRow();
+        renderLutGrid();
+      };
+    });
+  }
+
   document.querySelectorAll("#catTabs .cat-tab").forEach((tab) => {
     tab.onclick = () => {
       activeCategory = tab.dataset.cat;
       document.querySelectorAll("#catTabs .cat-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
+      renderLrThemeRow();
       renderLutGrid();
     };
   });
@@ -1211,6 +1357,7 @@
     $("modePhotoBtn").classList.toggle("active", mode === "photo");
     $("modeVideoBtn").classList.toggle("active", mode === "video");
     videoBar.classList.toggle("visible", mode === "video" && !!sourceVideo.src);
+    if (typeof updateVideoTitlePreview === "function") updateVideoTitlePreview();
     if ($("cameraBar")) $("cameraBar").classList.toggle("visible", mode === "camera");
     filmstrip.classList.toggle("visible", mode === "photo" && photos.length > 1);
     if ($("filmTools")) $("filmTools").classList.toggle("visible", mode === "photo" && photos.length > 0);
@@ -1379,7 +1526,9 @@
     }
 
     runAiAnalysisOnCurrentMedia();
+    applyCanvasTransformVisual();
     renderNow();
+    requestAnimationFrame(() => updateCropGuideOverlay());
     renderLutGrid();
     renderFilmstrip();
   }
@@ -1599,6 +1748,110 @@
   }
   $("btnSnapFrame").onclick = captureVideoFrame;
 
+  // --- Pro Video Editing Controls (Title Overlay, Cinema 2.39:1, Fade, Custom MP3 BGM) ---
+  let vidBgmFile = null;
+  function updateVideoTitlePreview() {
+    const ov = $("vidTitleOverlay");
+    if (!ov) return;
+    const txt = ($("vidTitleInput")?.value || "").trim();
+    const st = $("vidTitleStyle")?.value || "news";
+    if (mode !== "video" || !txt) {
+      ov.classList.remove("visible");
+      return;
+    }
+    ov.textContent = txt;
+    ov.className = `vid-title-overlay visible st-${st}`;
+  }
+  if ($("vidTitleInput")) $("vidTitleInput").addEventListener("input", updateVideoTitlePreview);
+  if ($("vidTitleStyle")) $("vidTitleStyle").addEventListener("change", updateVideoTitlePreview);
+  if ($("chkVidCinema")) {
+    $("chkVidCinema").onchange = (e) => {
+      if ($("cinemaGuides")) $("cinemaGuides").classList.toggle("visible", e.target.checked);
+    };
+  }
+  if ($("btnVidBgm") && $("vidBgmInput")) {
+    $("btnVidBgm").onclick = () => $("vidBgmInput").click();
+    $("vidBgmInput").onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      vidBgmFile = f;
+      $("btnVidBgm").textContent = "🎵 " + f.name.slice(0, 12);
+      $("btnVidBgm").classList.add("btn-active");
+      showToast(`Đã gắn nhạc nền MP3: ${f.name} (sẽ tự động hòa trộn khi Xuất Video)`);
+      e.target.value = "";
+    };
+  }
+
+  function stampVideoOverlaysOnCtx(ctx, W, H, tRel, totalDur) {
+    // 1. Cinema 2.39:1 Letterbox Bars
+    if ($("chkVidCinema")?.checked) {
+      const barH = Math.round(H * 0.115);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, barH);
+      ctx.fillRect(0, H - barH, W, barH);
+    }
+    // 2. Title / Lower-Third Overlay
+    const txt = ($("vidTitleInput")?.value || "").trim();
+    if (txt) {
+      const st = $("vidTitleStyle")?.value || "news";
+      ctx.save();
+      const baseF = Math.round(Math.min(W, H) * 0.042);
+      if (st === "news") {
+        ctx.font = `800 ${baseF}px Inter, system-ui, sans-serif`;
+        const tw = Math.min(W * 0.84, ctx.measureText(txt).width + 34);
+        const bh = baseF * 1.65;
+        const bx = W * 0.04, by = H * 0.88 - bh;
+        ctx.fillStyle = "rgba(10,12,18,0.84)";
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.fillStyle = "#dc2626";
+        ctx.fillRect(bx, by, 5, bh);
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, bx + 16, by + bh * 0.5, tw - 24);
+      } else if (st === "cinema") {
+        ctx.font = `700 ${Math.round(baseF * 1.1)}px Inter, system-ui, sans-serif`;
+        ctx.fillStyle = "#fde68a";
+        ctx.shadowColor = "rgba(0,0,0,0.9)";
+        ctx.shadowBlur = 14;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt.toUpperCase(), W * 0.5, H * 0.84, W * 0.88);
+      } else if (st === "minimal") {
+        ctx.font = `600 ${Math.round(baseF * 0.88)}px Inter, system-ui, sans-serif`;
+        const tw = Math.min(W * 0.84, ctx.measureText(txt).width + 32);
+        const bh = baseF * 1.45;
+        const bx = (W - tw) * 0.5, by = H * 0.90 - bh;
+        ctx.fillStyle = "rgba(15,18,26,0.72)";
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, W * 0.5, by + bh * 0.5, tw - 18);
+      } else {
+        ctx.font = `900 ${Math.round(baseF * 1.65)}px Inter, system-ui, sans-serif`;
+        ctx.fillStyle = "#fff";
+        ctx.shadowColor = "rgba(0,0,0,0.92)";
+        ctx.shadowBlur = 22;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt.toUpperCase(), W * 0.5, H * 0.5, W * 0.88);
+      }
+      ctx.restore();
+    }
+    // 3. Smooth Fade In / Fade Out
+    if ($("chkVidFade")?.checked) {
+      const fadeDur = Math.min(0.65, totalDur * 0.2);
+      let darkA = 0;
+      if (tRel < fadeDur) darkA = 1 - tRel / fadeDur;
+      else if (tRel > totalDur - fadeDur) darkA = 1 - (totalDur - tRel) / fadeDur;
+      if (darkA > 0.005) {
+        ctx.fillStyle = `rgba(0,0,0,${Math.min(1, Math.max(0, darkA))})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+  }
+
   async function exportGradedVideo() {
     if (!sourceVideo.src) return;
     $("exportModal").classList.remove("visible");
@@ -1612,6 +1865,7 @@
     let startT = Math.max(0, parseFloat($("trimStart").value) || 0);
     let endT = parseFloat($("trimEnd").value) || dur;
     if (endT <= startT || endT > dur) endT = dur;
+    const playRate = parseFloat($("videoSpeed")?.value) || 1.0;
 
     const bitrate = parseInt($("expVideoBitrate").value, 10) || 18000000;
     const { mime: chosenMime, ext } = pickBestVideoMime();
@@ -1630,12 +1884,59 @@
     showOriginal = false;
     dualCompare = false;
 
+    let bgmSrcNode = null;
     try {
       const exportFps = parseInt($("expVideoFps")?.value, 10) || 60;
-      const stream = mainCanvas.captureStream(exportFps);
+      const needsComposite =
+        (state.crop && state.crop !== "original") ||
+        (state.rotation % 360 !== 0) ||
+        !!$("chkVidCinema")?.checked ||
+        !!$("chkVidFade")?.checked ||
+        !!($("vidTitleInput")?.value || "").trim();
+
+      let captureEl = mainCanvas;
+      let compCanvas = null, compCtx = null;
+      let cropBox = { cx: 0, cy: 0, cw: mainCanvas.width, ch: mainCanvas.height };
+
+      if (needsComposite) {
+        const swap = Math.abs(state.rotation % 180) === 90;
+        const rotW = swap ? mainCanvas.height : mainCanvas.width;
+        const rotH = swap ? mainCanvas.width : mainCanvas.height;
+        const ratios = { "1:1": 1, "4:5": 4 / 5, "3:2": 3 / 2, "16:9": 16 / 9, "9:16": 9 / 16 };
+        const targetR = ratios[state.crop];
+        let outW = rotW, outH = rotH;
+        if (targetR) {
+          const curR = rotW / rotH;
+          if (curR > targetR) outW = Math.round(rotH * targetR);
+          else outH = Math.round(rotW / targetR);
+        }
+        // Keep even dimensions for H.264 encoder compatibility
+        outW = Math.max(2, outW - (outW % 2));
+        outH = Math.max(2, outH - (outH % 2));
+        cropBox = { cx: (rotW - outW) * 0.5, cy: (rotH - outH) * 0.5, cw: outW, ch: outH };
+        compCanvas = document.createElement("canvas");
+        compCanvas.width = outW;
+        compCanvas.height = outH;
+        compCtx = compCanvas.getContext("2d");
+        captureEl = compCanvas;
+      }
+
+      const drawCompositeFrame = (tRel, totalSeg) => {
+        if (!compCtx) return;
+        const W = compCanvas.width, H = compCanvas.height;
+        compCtx.save();
+        compCtx.clearRect(0, 0, W, H);
+        compCtx.translate(W * 0.5, H * 0.5);
+        if (state.rotation % 360) compCtx.rotate(((state.rotation % 360) * Math.PI) / 180);
+        compCtx.drawImage(mainCanvas, -mainCanvas.width * 0.5, -mainCanvas.height * 0.5);
+        compCtx.restore();
+        stampVideoOverlaysOnCtx(compCtx, W, H, tRel, totalSeg);
+      };
+
+      const stream = captureEl.captureStream(exportFps);
       const canvasTrack = stream.getVideoTracks()[0];
 
-      // Attach original audio track via Web Audio API if available
+      // Attach original video audio + optional Custom MP3 BGM track via Web Audio API
       try {
         if (!videoAudioCtx) {
           videoAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1645,6 +1946,18 @@
           videoMediaSource.connect(videoAudioCtx.destination);
         }
         if (videoAudioCtx.state === "suspended") await videoAudioCtx.resume();
+        if (vidBgmFile) {
+          const ab = await vidBgmFile.arrayBuffer();
+          const audioBuf = await videoAudioCtx.decodeAudioData(ab.slice(0));
+          bgmSrcNode = videoAudioCtx.createBufferSource();
+          bgmSrcNode.buffer = audioBuf;
+          bgmSrcNode.loop = true;
+          const g = videoAudioCtx.createGain();
+          g.gain.value = 0.45;
+          bgmSrcNode.connect(g);
+          g.connect(videoAudioDest);
+          g.connect(videoAudioCtx.destination);
+        }
         videoAudioDest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
       } catch (_) {}
 
@@ -1659,21 +1972,24 @@
       });
 
       sourceVideo.pause();
-      sourceVideo.playbackRate = 1.0;
+      sourceVideo.playbackRate = playRate;
       sourceVideo.currentTime = startT;
       await new Promise((r) => { sourceVideo.onseeked = r; });
+
+      const totalSeg = Math.max(0.1, endT - startT);
 
       // Render exact first frame before starting encoder
       if (renderer.updateVideoFrame(sourceVideo)) {
         renderer.render(state, { splitEnabled: false, showOriginal: false, time: startT });
+        if (compCtx) drawCompositeFrame(0, totalSeg);
         if (canvasTrack && typeof canvasTrack.requestFrame === "function") canvasTrack.requestFrame();
       }
 
       // 1000ms chunking prevents periodic 200ms micro-stutters!
       activeRecorder.start(1000);
+      if (bgmSrcNode) { try { bgmSrcNode.start(0); } catch (_) {} }
       await sourceVideo.play();
 
-      const totalSeg = Math.max(0.1, endT - startT);
       const hasVfc = typeof sourceVideo.requestVideoFrameCallback === "function";
       let lastUiUpdate = 0;
 
@@ -1686,6 +2002,7 @@
           }
           if (renderer.updateVideoFrame(sourceVideo)) {
             renderer.render(state, { splitEnabled: false, showOriginal: false, time: sourceVideo.currentTime });
+            if (compCtx) drawCompositeFrame(sourceVideo.currentTime - startT, totalSeg);
             if (canvasTrack && typeof canvasTrack.requestFrame === "function") canvasTrack.requestFrame();
           }
           // Throttle DOM progress updates to 4Hz (every 250ms) so zero layout jitter interrupts capture!
@@ -1702,6 +2019,7 @@
         else requestAnimationFrame(pump);
       });
 
+      if (bgmSrcNode) { try { bgmSrcNode.stop(); } catch (_) {} }
       if (activeRecorder && activeRecorder.state !== "inactive") {
         activeRecorder.stop();
       }
@@ -1718,6 +2036,7 @@
     } catch (err) {
       showToast("Lỗi Render Video: " + err.message);
     } finally {
+      if (bgmSrcNode) { try { bgmSrcNode.stop(); } catch (_) {} }
       splitEnabled = prevSplit;
       showOriginal = prevOrig;
       dualCompare = prevDual;
@@ -3099,7 +3418,7 @@
     updateExportDestUI();
   })();
 
-  function downloadBlob(blob, filename) { if (window.NDLSaveBlob) { window.NDLSaveBlob(blob, filename); return; }
+  function downloadBlob(blob, filename) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -3289,6 +3608,199 @@
     $("exportModal").classList.remove("visible");
     if (!res.cancelled) showToast(res.where ? `Đã lưu .cube vào ${res.where}!` : "Đã xuất file 3D LUT (.cube)!");
   };
+
+  // --- Export Current Look as Adobe Lightroom PV6 (.xmp) Preset ---
+  if ($("btnDoExportXmp")) {
+    $("btnDoExportXmp").onclick = async () => {
+      if (!window.LightroomPack) return;
+      const activeLutObj = window.LUTEngine.BUILTIN_LUTS.find((l) => l.id === state.lut) || null;
+      const defaultName = activeLutObj ? activeLutObj.name : "Công Thức NDL Studio";
+      const title = prompt("Đặt tên Preset Lightroom (.xmp):", defaultName);
+      if (!title) return;
+      const xmpText = window.LightroomPack.buildStateXmp(title, state, activeLutObj);
+      const slug =
+        title
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/đ/gi, "d")
+          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+          .replace(/^_+|_+$/g, "") || "NDL_Studio_Preset";
+      const res = await saveBlob(new Blob([xmpText], { type: "application/rdf+xml;charset=utf-8" }), `${slug}.xmp`);
+      $("exportModal").classList.remove("visible");
+      if (!res.cancelled) {
+        showToast(res.where ? `Đã lưu Preset Lightroom (.xmp) vào ${res.where}!` : "Đã xuất file Preset Lightroom (.xmp)!");
+      }
+    };
+  }
+
+  // --- Kho 300 Preset Lightroom (.xmp) & 264 LUT (.cube) Tiếng Việt Modal ---
+  let lrPackTab = "themes";
+  let lrPackQuery = "";
+
+  function renderLrPackModal() {
+    const listEl = $("lrPackList");
+    const pack = window.LightroomPack;
+    if (!listEl || !pack) return;
+    const q = lrPackQuery.trim().toLowerCase();
+    listEl.innerHTML = "";
+
+    if ($("btnLrTabThemes")) $("btnLrTabThemes").classList.toggle("btn-primary", lrPackTab === "themes");
+    if ($("btnLrTabDevices")) $("btnLrTabDevices").classList.toggle("btn-primary", lrPackTab === "devices");
+
+    if (lrPackTab === "themes") {
+      const themes = pack.THEMES.filter((t) => t.id !== "15");
+      const filtered = themes.filter((t) => {
+        if (!q) return true;
+        const looksInTheme = pack.CREATIVE_PRESETS.filter((p) => p.t === t.id)
+          .map((p) => p.n)
+          .join(" ");
+        return `${t.group} ${looksInTheme}`.toLowerCase().includes(q);
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = `<div style="padding:14px; text-align:center; color:var(--text-2); font-size:12px;">Không tìm thấy chủ đề phù hợp.</div>`;
+        return;
+      }
+      for (const th of filtered) {
+        const count = pack.CREATIVE_PRESETS.filter((p) => p.t === th.id).length;
+        const samples = pack.CREATIVE_PRESETS.filter((p) => p.t === th.id)
+          .filter((_, idx) => idx % 3 === 0)
+          .slice(0, 4)
+          .map((p) => p.shortName.split("—")[0].trim())
+          .join(" · ");
+        const row = document.createElement("div");
+        row.className = "lr-pack-row";
+        row.innerHTML = `
+          <div class="lr-pack-row-info">
+            <div class="lr-pack-row-title">${th.group} <span style="color:var(--text-2); font-weight:500;">(${count} màu)</span></div>
+            <div class="lr-pack-row-desc">${samples}...</div>
+          </div>
+          <div class="lr-pack-row-btns">
+            <button class="btn btn-sm" data-act="browse">Xem màu</button>
+            <button class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" data-act="xmp">.xmp</button>
+            <button class="btn btn-sm" data-act="cube">.cube</button>
+          </div>`;
+        row.querySelector('[data-act="browse"]').onclick = () => {
+          activeCategory = "lightroom";
+          activeLrTheme = th.id;
+          document.querySelectorAll("#catTabs .cat-tab").forEach((t) => t.classList.toggle("active", t.dataset.cat === "lightroom"));
+          renderLrThemeRow();
+          renderLutGrid();
+          $("lrPackModal").classList.remove("visible");
+          showToast(`Đang xem ${count} màu: ${th.group}`);
+        };
+        row.querySelector('[data-act="xmp"]').onclick = async () => {
+          const blob = pack.buildAllPresetsZip(th.id);
+          const res = await saveBlob(blob, `Preset_${th.folder}.zip`);
+          if (!res.cancelled) showToast(`Đã tải ${count} Preset .xmp (${th.group})`);
+        };
+        row.querySelector('[data-act="cube"]').onclick = async () => {
+          setLoading(true, `Đang đóng gói ${count} LUT .cube (17³)...`);
+          setTimeout(async () => {
+            try {
+              const blob = pack.buildAllLutsZip(th.id, 17);
+              const res = await saveBlob(blob, `LUT_${th.folder}_17x17x17.zip`);
+              if (!res.cancelled) showToast(`Đã tải ${count} LUT .cube (${th.group})`);
+            } finally {
+              setLoading(false);
+            }
+          }, 30);
+        };
+        listEl.appendChild(row);
+      }
+    } else {
+      const filtered = pack.DEVICE_PRESETS.filter((d) => {
+        if (!q) return true;
+        return `${d.n} ${d.d} ${d.b}`.toLowerCase().includes(q);
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = `<div style="padding:14px; text-align:center; color:var(--text-2); font-size:12px;">Không tìm thấy thiết bị phù hợp.</div>`;
+        return;
+      }
+      for (const dev of filtered) {
+        const row = document.createElement("div");
+        row.className = "lr-pack-row";
+        row.innerHTML = `
+          <div class="lr-pack-row-info">
+            <div class="lr-pack-row-title">${dev.n}</div>
+            <div class="lr-pack-row-desc">${dev.d.replace(/^\[Cộng dồn\]\s*/, "")}</div>
+          </div>
+          <div class="lr-pack-row-btns">
+            <button class="btn btn-primary btn-sm" data-act="apply">Áp live</button>
+            <button class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" data-act="xmp">.xmp</button>
+          </div>`;
+        row.querySelector('[data-act="apply"]').onclick = () => {
+          pack.applyDeviceToolkitToState(dev.dk, state);
+          syncSlidersFromState();
+          renderNow();
+          pushHistory();
+          $("lrPackModal").classList.remove("visible");
+          showToast(`✨ Đã áp bộ cộng dồn: ${dev.shortName}`);
+        };
+        row.querySelector('[data-act="xmp"]').onclick = async () => {
+          const xml = pack.buildXmp(dev);
+          const res = await saveBlob(new Blob([xml], { type: "application/rdf+xml;charset=utf-8" }), `${dev.sl}.xmp`);
+          if (!res.cancelled) showToast(`Đã tải Preset thiết bị: ${dev.sl}.xmp`);
+        };
+        listEl.appendChild(row);
+      }
+    }
+  }
+
+  function openLrPackModal() {
+    if (!$("lrPackModal")) return;
+    $("lrPackModal").classList.add("visible");
+    renderLrPackModal();
+  }
+
+  if ($("btnLrPack")) $("btnLrPack").onclick = openLrPackModal;
+  if ($("btnOpenLrPackFromExport")) {
+    $("btnOpenLrPackFromExport").onclick = () => {
+      $("exportModal").classList.remove("visible");
+      openLrPackModal();
+    };
+  }
+  if ($("btnCloseLrPack")) $("btnCloseLrPack").onclick = () => $("lrPackModal").classList.remove("visible");
+  if ($("btnLrTabThemes")) {
+    $("btnLrTabThemes").onclick = () => {
+      lrPackTab = "themes";
+      renderLrPackModal();
+    };
+  }
+  if ($("btnLrTabDevices")) {
+    $("btnLrTabDevices").onclick = () => {
+      lrPackTab = "devices";
+      renderLrPackModal();
+    };
+  }
+  if ($("lrPackSearch")) {
+    $("lrPackSearch").addEventListener("input", (e) => {
+      lrPackQuery = e.target.value || "";
+      renderLrPackModal();
+    });
+  }
+  if ($("btnLrDlAllXmp")) {
+    $("btnLrDlAllXmp").onclick = async () => {
+      if (!window.LightroomPack) return;
+      const blob = window.LightroomPack.buildAllPresetsZip("all");
+      const res = await saveBlob(blob, "1_Bo_300_Preset_Lightroom_Tieng_Viet.zip");
+      if (!res.cancelled) showToast("📦 Đã tải trọn bộ 300 Preset Lightroom (.zip)!");
+    };
+  }
+  if ($("btnLrDlAllCube")) {
+    $("btnLrDlAllCube").onclick = async () => {
+      if (!window.LightroomPack) return;
+      setLoading(true, "Đang tạo gói 264 LUT 3D (.cube 17³)...");
+      setTimeout(async () => {
+        try {
+          const blob = window.LightroomPack.buildAllLutsZip("all", 17);
+          const res = await saveBlob(blob, "2_Bo_264_LUT_Dien_Thoai_CapCut_17x17x17.zip");
+          if (!res.cancelled) showToast("📦 Đã tải trọn bộ 264 LUT (.cube 17³)!");
+        } finally {
+          setLoading(false);
+        }
+      }, 40);
+    };
+  }
 
   // --- Phone QR Modal ---
   async function fetchServerInfo() {
@@ -3595,12 +4107,656 @@
       togglePickActivePhoto();
     } else if (e.key === "Escape") {
       if ($("exportModal").classList.contains("visible")) $("exportModal").classList.remove("visible");
+      else if ($("tplStudioModal") && $("tplStudioModal").classList.contains("visible")) closeTplStudio();
       else if ($("phoneModal").classList.contains("visible")) $("phoneModal").classList.remove("visible");
       else if ($("zveGuideModal") && $("zveGuideModal").classList.contains("visible")) $("zveGuideModal").classList.remove("visible");
       else if (dualCompare) { dualCompare = false; updateSplitUI(); }
       else if (document.body.classList.contains("mode-fullscreen")) document.body.classList.remove("mode-fullscreen");
     }
   });
+
+  // --- MULTI-SOURCE COLLECTOR (Folder, Clipboard Paste Ctrl+V, Web URL Proxy) & AI REFERENCE COLOR MATCH ---
+  async function fetchImageFromWebUrl(rawUrl) {
+    const clean = (rawUrl || "").trim();
+    if (!clean) return null;
+    setLoading(true, "Đang thu thập ảnh từ nguồn Web...");
+    try {
+      const res = await fetch(`/api/fetch-image?url=${encodeURIComponent(clean)}`);
+      if (!res.ok) {
+        let msg = "Không tải được ảnh từ đường link này.";
+        try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const { img, url } = await loadImageFromBlob(blob);
+      const nameGuess = clean.split("/").pop().split("?")[0] || `Web_Photo_${Date.now()}.jpg`;
+      return { blob, img, url, name: nameGuess.includes(".") ? nameGuess : nameGuess + ".jpg" };
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function importImageFromUrlPrompt() {
+    const u = prompt("Dán đường link ảnh trực tiếp (Pinterest, Unsplash, web...) để mở chỉnh sửa:");
+    if (!u || !u.trim()) return;
+    try {
+      const got = await fetchImageFromWebUrl(u);
+      if (!got) return;
+      photos.push({
+        id: "url-" + Date.now(),
+        name: got.name,
+        isRaw: false,
+        img: got.img,
+        thumbUrl: got.url,
+        exif: { width: got.img.naturalWidth, height: got.img.naturalHeight },
+      });
+      setModeUI("photo");
+      selectPhoto(photos.length - 1);
+      showToast("🌐 Đã thu thập & mở ảnh từ Link URL!");
+    } catch (err) {
+      showToast("Lỗi tải ảnh URL: " + err.message);
+    }
+  }
+
+  async function readImageFromClipboard() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      showToast("Hãy nhấn Ctrl+V (hoặc Cmd+V) để dán trực tiếp ảnh đã Copy!");
+      return null;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const { img, url } = await loadImageFromBlob(blob);
+          return { blob, img, url, name: `Clipboard_${Date.now()}.png` };
+        }
+      }
+      showToast("Clipboard chưa có ảnh nào — hãy chuột phải 'Sao chép hình ảnh' trước!");
+    } catch (_) {
+      showToast("Hãy nhấn Ctrl+V trực tiếp trên bàn phím để dán ảnh!");
+    }
+    return null;
+  }
+
+  async function applyReferenceColorMatch(refImg, refUrl) {
+    if (!renderer.hasImage) {
+      showToast("Hãy mở ảnh cần chỉnh trước khi khớp màu từ ảnh mẫu!");
+      return;
+    }
+    const targetSrc = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
+    const stats = lastAiStats || window.AIStudio.analyzeSource(targetSrc);
+    const result = window.AIStudio.matchReferenceColor(targetSrc, refImg, stats);
+    if (!result) {
+      showToast("Không đọc được thông số màu từ ảnh mẫu này.");
+      return;
+    }
+    Object.assign(state, result.patch);
+    renderer.setCreativeLUT(getActiveCreativeLUT());
+    syncSlidersFromState();
+    renderLutGrid();
+    renderNow();
+    pushHistory();
+    if ($("refThumbImg")) $("refThumbImg").src = refUrl;
+    if ($("refMatchText")) $("refMatchText").textContent = result.summary;
+    if ($("refMatchResult")) $("refMatchResult").style.display = "flex";
+    showToast("🎨 " + result.summary);
+  }
+
+  // Global Ctrl+V Paste Image (works anywhere when not typing in an input!)
+  window.addEventListener("paste", async (e) => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type && f.type.startsWith("image/"));
+    if (!files.length) return;
+    e.preventDefault();
+    await handleFiles(files);
+    showToast("📋 Đã dán ảnh từ Clipboard vào NDL Studio!");
+  });
+
+  if ($("btnImportFolderHero") && $("folderInput")) {
+    $("btnImportFolderHero").onclick = () => $("folderInput").click();
+    $("folderInput").onchange = (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => !f.name.startsWith("."));
+      if (files.length) {
+        handleFiles(files);
+        showToast(`📁 Đang nạp ${files.length} file từ thư mục thẻ nhớ!`);
+      }
+      e.target.value = "";
+    };
+  }
+  if ($("btnPastePhotoHero")) {
+    $("btnPastePhotoHero").onclick = async () => {
+      const got = await readImageFromClipboard();
+      if (!got) return;
+      photos.push({
+        id: "clip-" + Date.now(),
+        name: got.name,
+        isRaw: false,
+        img: got.img,
+        thumbUrl: got.url,
+        exif: { width: got.img.naturalWidth, height: got.img.naturalHeight },
+      });
+      setModeUI("photo");
+      selectPhoto(photos.length - 1);
+      showToast("📋 Đã dán ảnh từ Clipboard!");
+    };
+  }
+  if ($("btnImportUrlHero")) $("btnImportUrlHero").onclick = importImageFromUrlPrompt;
+
+  // Reference Color Match buttons (Local File | Clipboard | Web URL)
+  if ($("btnRefFile") && $("refColorInput")) {
+    $("btnRefFile").onclick = () => $("refColorInput").click();
+    $("refColorInput").onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const { img, url } = await loadImageFromBlob(f);
+        await applyReferenceColorMatch(img, url);
+      } catch (err) {
+        showToast("Lỗi ảnh mẫu: " + err.message);
+      }
+      e.target.value = "";
+    };
+  }
+  if ($("btnRefPaste")) {
+    $("btnRefPaste").onclick = async () => {
+      const got = await readImageFromClipboard();
+      if (got) await applyReferenceColorMatch(got.img, got.url);
+    };
+  }
+  if ($("btnRefUrl")) {
+    $("btnRefUrl").onclick = async () => {
+      const u = prompt("Dán Link URL ảnh mẫu (từ Pinterest, Unsplash, web...) để AI sao chép màu:");
+      if (!u || !u.trim()) return;
+      try {
+        const got = await fetchImageFromWebUrl(u);
+        if (got) await applyReferenceColorMatch(got.img, got.url);
+      } catch (err) {
+        showToast("Lỗi tải ảnh mẫu URL: " + err.message);
+      }
+    };
+  }
+
+  // Real Cloud LLM AI Colorist Prompt Handler!
+  if ($("btnAiPromptGrade")) {
+    const runPromptGrade = async () => {
+      if (!renderer.hasImage) {
+        showToast("Hãy mở ảnh hoặc video trước khi ra lệnh cho AI chỉnh màu!");
+        return;
+      }
+      const promptText = ($("aiColorPrompt")?.value || "").trim();
+      const btn = $("btnAiPromptGrade");
+      btn.disabled = true;
+      btn.textContent = "Đang nghĩ...";
+      try {
+        const src = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
+        const camHint = $("expModel")?.value || $("exifPill")?.textContent || "auto";
+        const stats = lastAiStats || window.AIStudio.analyzeSource(src);
+        const result = await window.AIStudio.requestCloudAiGrade(
+          promptText,
+          stats,
+          window.LUTEngine.BUILTIN_LUTS,
+          { source: src, cameraHint: camHint }
+        );
+        applyAiGradePatch(result.patch);
+        renderAiMasterCard(result, 0);
+        if ($("aiGradeReason")) {
+          $("aiGradeReason").textContent = (result.aiPowered ? `👁 ${result.model}: ` : "✨ AI: ") + result.reason;
+          $("aiGradeReason").style.display = "block";
+        }
+        showToast((result.aiPowered ? `👁 ${result.model}: ` : "✨ ") + result.reason);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Chỉnh";
+      }
+    };
+    $("btnAiPromptGrade").onclick = runPromptGrade;
+    if ($("aiColorPrompt")) {
+      $("aiColorPrompt").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); runPromptGrade(); }
+      });
+    }
+  }
+
+  // --- AI MOTION VIDEO TEMPLATE STUDIO CONTROLLER ---
+  const tplState = {
+    templateId: "news-broadcast",
+    title: "TỔNG KẾT 2026",
+    subtitle: "BẢN TIN CHUYÊN ĐỀ · VÌ DÂN PHỤC VỤ",
+    footer: "CHƯƠNG TRÌNH TRUYỀN HÌNH ĐẶC BIỆT · NDL STUDIO PRO",
+    badgeText: "BẢN TIN",
+    backdropStyle: "grid3d",
+    overlayStyle: "news-ticker",
+    transitionStyle: "laser-wipe",
+    fontStyle: "broadcast",
+    bg1: "#450a0a",
+    bg2: "#050204",
+    sceneCaptions: ["DẤU ẤN NỔI BẬT", "NHỮNG CON SỐ ẤN TƯỢNG", "VÌ NHÂN DÂN PHỤC VỤ"],
+    accent: "#dc2626",
+    accent2: "#f59e0b",
+    ratio: "16:9",
+    bgm: "broadcast",
+    sceneDur: 2.6,
+    media: [], // [{ id, type: "image"|"video", el, url }]
+    logoImg: null,
+    customBgmFile: null,
+    playing: true,
+    curTime: 0,
+    rafId: null,
+    lastTs: 0,
+    exporting: false,
+  };
+
+  function syncTplCanvasDim() {
+    const c = $("tplCanvas");
+    if (!c) return;
+    const isMob = window.innerWidth <= 980;
+    let nw = isMob ? 1280 : 1920;
+    let nh = isMob ? 720 : 1080;
+    if (tplState.ratio === "9:16") {
+      nw = isMob ? 720 : 1080;
+      nh = isMob ? 1280 : 1920;
+    } else if (tplState.ratio === "1:1") {
+      nw = 1080;
+      nh = 1080;
+    }
+    if (c.width !== nw) c.width = nw;
+    if (c.height !== nh) c.height = nh;
+    if (window.VideoTemplateStudio) {
+      window.VideoTemplateStudio.renderFrame(c.getContext("2d"), c.width, c.height, tplState.curTime, tplState);
+    }
+  }
+
+  function syncTplInputsFromState() {
+    if ($("tplTitle")) $("tplTitle").value = tplState.title;
+    if ($("tplSub")) $("tplSub").value = tplState.subtitle;
+    if ($("tplFooter")) $("tplFooter").value = tplState.footer;
+    if ($("tplCaptions")) $("tplCaptions").value = (tplState.sceneCaptions || []).join(" | ");
+    if ($("tplAccent")) $("tplAccent").value = tplState.accent;
+    if ($("tplRatio")) $("tplRatio").value = tplState.ratio;
+    if ($("tplBgmStyle")) $("tplBgmStyle").value = tplState.bgm;
+    if ($("tplSceneDur")) $("tplSceneDur").value = tplState.sceneDur;
+    if ($("tplDurVal")) $("tplDurVal").textContent = `${Number(tplState.sceneDur).toFixed(1)}s`;
+    syncTplCanvasDim();
+    renderTplGrid();
+  }
+
+  function renderTplGrid() {
+    const grid = $("tplGrid");
+    if (!grid || !window.VideoTemplateStudio) return;
+    grid.innerHTML = "";
+    window.VideoTemplateStudio.TEMPLATES.forEach((t) => {
+      const card = document.createElement("button");
+      card.className = "tpl-card" + (tplState.templateId === t.id ? " active" : "");
+      card.innerHTML = `<div class="tpl-card-top"><strong>${t.name}</strong><span class="tpl-card-tag">${t.tag}</span></div><small>${t.desc}</small>`;
+      card.onclick = () => {
+        tplState.templateId = t.id;
+        tplState.backdropStyle = t.backdropStyle;
+        tplState.overlayStyle = t.overlayStyle;
+        tplState.transitionStyle = t.transitionStyle;
+        tplState.fontStyle = t.fontStyle;
+        tplState.badgeText = t.badgeText;
+        tplState.bg1 = t.bg1;
+        tplState.bg2 = t.bg2;
+        tplState.accent = t.accent;
+        tplState.accent2 = t.accent2;
+        tplState.ratio = t.ratio;
+        tplState.bgm = t.bgm;
+        tplState.sceneDur = t.sceneDur;
+        if (!($("tplAiPrompt")?.value || "").trim()) {
+          tplState.title = t.defaultTitle;
+          tplState.subtitle = t.defaultSub;
+          tplState.footer = t.defaultFooter;
+        }
+        tplState.sceneCaptions = window.VideoTemplateStudio.buildAutoSceneCaptions(t.id, Math.max(3, tplState.media.length));
+        tplState.curTime = 0;
+        syncTplInputsFromState();
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  function renderTplMediaStrip() {
+    const strip = $("tplMediaStrip");
+    if (!strip) return;
+    if (!tplState.media.length && !tplState.logoImg) {
+      strip.innerHTML = `<span style="font-size:11px; color:var(--text-2);">Chưa thêm ảnh/video — đang dùng nền 3D studio (hoặc bấm + Ảnh/Video để ghép cảnh của bạn).</span>`;
+      return;
+    }
+    strip.innerHTML = "";
+    tplState.media.forEach((m, idx) => {
+      const box = document.createElement("div");
+      box.className = "tpl-media-thumb";
+      box.innerHTML = m.type === "video"
+        ? `<video src="${m.url}" muted playsinline></video><button class="tpl-media-del" title="Xóa">×</button>`
+        : `<img src="${m.url}" alt="" /><button class="tpl-media-del" title="Xóa">×</button>`;
+      box.querySelector(".tpl-media-del").onclick = () => {
+        tplState.media.splice(idx, 1);
+        renderTplMediaStrip();
+      };
+      strip.appendChild(box);
+    });
+    if (tplState.logoImg) {
+      const lb = document.createElement("div");
+      lb.className = "tpl-media-thumb";
+      lb.style.borderColor = "#fbbf24";
+      lb.innerHTML = `<img src="${tplState.logoImg.src}" style="object-fit:contain; padding:3px;" /><button class="tpl-media-del" title="Xóa logo">×</button>`;
+      lb.querySelector(".tpl-media-del").onclick = () => { tplState.logoImg = null; renderTplMediaStrip(); };
+      strip.appendChild(lb);
+    }
+  }
+
+  function startTplLoop() {
+    stopTplLoop();
+    const c = $("tplCanvas");
+    if (!c || !window.VideoTemplateStudio) return;
+    const ctx = c.getContext("2d");
+    tplState.lastTs = performance.now();
+    let lastTimeTextMs = 0;
+    const tick = (now) => {
+      if (!$("tplStudioModal")?.classList.contains("visible") || tplState.exporting) return;
+      const dt = Math.min(0.05, (now - tplState.lastTs) / 1000);
+      tplState.lastTs = now;
+      if (tplState.playing) tplState.curTime += dt;
+      const totalDur = window.VideoTemplateStudio.renderFrame(ctx, c.width, c.height, tplState.curTime, tplState);
+      if (now - lastTimeTextMs > 120) {
+        lastTimeTextMs = now;
+        if ($("tplTimeLbl")) $("tplTimeLbl").textContent = `${formatTime(tplState.curTime % totalDur)} / ${formatTime(totalDur)}`;
+      }
+      tplState.rafId = requestAnimationFrame(tick);
+    };
+    tplState.rafId = requestAnimationFrame(tick);
+  }
+
+  function stopTplLoop() {
+    if (tplState.rafId) {
+      cancelAnimationFrame(tplState.rafId);
+      tplState.rafId = null;
+    }
+  }
+
+  function openTplStudio() {
+    if (!$("tplStudioModal") || !window.VideoTemplateStudio) return;
+    // Automatically pre-fill with any open editor photos if user hasn't added media yet!
+    if (tplState.media.length === 0 && photos.length > 0) {
+      photos.slice(0, 8).forEach((p) => {
+        tplState.media.push({ id: p.id, type: "image", el: p.img, url: p.thumbUrl });
+      });
+    }
+    tplState.curTime = 0;
+    tplState.playing = true;
+    if ($("btnTplPlay")) $("btnTplPlay").textContent = "⏸ Tạm dừng";
+    syncTplInputsFromState();
+    renderTplMediaStrip();
+    $("tplStudioModal").classList.add("visible");
+    startTplLoop();
+  }
+
+  function closeTplStudio() {
+    stopTplLoop();
+    tplState.media.forEach((m) => { if (m.type === "video" && m.el) { try { m.el.pause(); } catch (_) {} } });
+    if ($("tplStudioModal")) $("tplStudioModal").classList.remove("visible");
+  }
+
+  if ($("btnDropTemplate")) $("btnDropTemplate").onclick = openTplStudio;
+  if ($("btnTplTop")) $("btnTplTop").onclick = openTplStudio;
+  if ($("btnCloseTplStudio")) $("btnCloseTplStudio").onclick = closeTplStudio;
+
+  if ($("btnTplPlay")) {
+    $("btnTplPlay").onclick = () => {
+      tplState.playing = !tplState.playing;
+      $("btnTplPlay").textContent = tplState.playing ? "⏸ Tạm dừng" : "▶ Phát";
+      tplState.media.forEach((m) => {
+        if (m.type === "video" && m.el) {
+          if (tplState.playing) m.el.play().catch(() => {});
+          else m.el.pause();
+        }
+      });
+    };
+  }
+
+  // Bind live Essential Graphics text/style controls
+  if ($("tplTitle")) $("tplTitle").addEventListener("input", (e) => { tplState.title = e.target.value; });
+  if ($("tplSub")) $("tplSub").addEventListener("input", (e) => { tplState.subtitle = e.target.value; });
+  if ($("tplFooter")) $("tplFooter").addEventListener("input", (e) => { tplState.footer = e.target.value; });
+  if ($("tplCaptions")) {
+    $("tplCaptions").addEventListener("input", (e) => {
+      tplState.sceneCaptions = e.target.value.split("|").map((s) => s.trim()).filter(Boolean);
+    });
+  }
+  if ($("tplAccent")) $("tplAccent").addEventListener("input", (e) => { tplState.accent = e.target.value; });
+  if ($("tplRatio")) $("tplRatio").addEventListener("change", (e) => { tplState.ratio = e.target.value; syncTplCanvasDim(); });
+  if ($("tplBgmStyle")) $("tplBgmStyle").addEventListener("change", (e) => { tplState.bgm = e.target.value; });
+  if ($("tplSceneDur")) {
+    $("tplSceneDur").addEventListener("input", (e) => {
+      tplState.sceneDur = parseFloat(e.target.value);
+      if ($("tplDurVal")) $("tplDurVal").textContent = `${tplState.sceneDur.toFixed(1)}s`;
+    });
+  }
+
+  // Media / Logo / Custom MP3 Uploads inside AI Template Studio
+  if ($("btnTplAddMedia") && $("tplMediaInput")) {
+    $("btnTplAddMedia").onclick = () => $("tplMediaInput").click();
+    $("tplMediaInput").onchange = async (e) => {
+      for (const f of Array.from(e.target.files || [])) {
+        if (isVideoFile(f)) {
+          const url = URL.createObjectURL(f);
+          const v = document.createElement("video");
+          v.src = url; v.muted = true; v.loop = true; v.playsInline = true;
+          await new Promise((r) => { v.onloadeddata = r; v.onerror = r; });
+          v.play().catch(() => {});
+          tplState.media.push({ id: "tv-" + Date.now() + Math.random(), type: "video", el: v, url });
+        } else {
+          try {
+            const { img, url } = await loadImageFromBlob(f);
+            tplState.media.push({ id: "ti-" + Date.now() + Math.random(), type: "image", el: img, url });
+          } catch (_) {}
+        }
+      }
+      renderTplMediaStrip();
+      showToast(`Đã nạp ${tplState.media.length} cảnh ảnh/video vào mẫu!`);
+      e.target.value = "";
+    };
+  }
+  if ($("btnTplAddLogo") && $("tplLogoInput")) {
+    $("btnTplAddLogo").onclick = () => $("tplLogoInput").click();
+    $("tplLogoInput").onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const { img } = await loadImageFromBlob(f);
+        tplState.logoImg = img;
+        renderTplMediaStrip();
+        showToast("Đã gắn Logo / Huy hiệu vào giữa Intro!");
+      } catch (_) {}
+      e.target.value = "";
+    };
+  }
+  if ($("btnTplAddBgm") && $("tplBgmInput")) {
+    $("btnTplAddBgm").onclick = () => $("tplBgmInput").click();
+    $("tplBgmInput").onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      tplState.customBgmFile = f;
+      tplState.bgm = "custom";
+      if ($("tplBgmStyle")) $("tplBgmStyle").value = "custom";
+      showToast(`Đã nạp nhạc MP3 riêng: ${f.name}`);
+      e.target.value = "";
+    };
+  }
+
+  if ($("btnTplAddUrl")) {
+    $("btnTplAddUrl").onclick = async () => {
+      const u = prompt("Dán Link URL ảnh trực tiếp từ web để đưa vào Video AI:");
+      if (!u || !u.trim()) return;
+      try {
+        const got = await fetchImageFromWebUrl(u);
+        if (got) {
+          tplState.media.push({ id: "tu-" + Date.now(), type: "image", el: got.img, url: got.url });
+          renderTplMediaStrip();
+          showToast("🌐 Đã thêm ảnh từ Link URL vào Video mẫu!");
+        }
+      } catch (err) {
+        showToast("Lỗi tải ảnh URL: " + err.message);
+      }
+    };
+  }
+
+  // Real Cloud LLM Generative AI Director 1-Click Auto-Build!
+  if ($("btnTplAiGen")) {
+    const runTplAiDirector = async () => {
+      if (!window.VideoTemplateStudio) return;
+      const btn = $("btnTplAiGen");
+      const promptText = $("tplAiPrompt")?.value || "";
+      btn.disabled = true;
+      btn.textContent = "🤖 AI đang thiết kế...";
+      try {
+        const plan = await window.VideoTemplateStudio.aiDirectVideoAsync(promptText, tplState.media);
+        tplState.templateId = plan.templateId;
+        tplState.title = plan.title;
+        tplState.subtitle = plan.subtitle;
+        tplState.footer = plan.footer;
+        tplState.badgeText = plan.badgeText;
+        tplState.backdropStyle = plan.backdropStyle;
+        tplState.overlayStyle = plan.overlayStyle;
+        tplState.transitionStyle = plan.transitionStyle;
+        tplState.fontStyle = plan.fontStyle;
+        tplState.bg1 = plan.bg1;
+        tplState.bg2 = plan.bg2;
+        tplState.accent = plan.accent;
+        tplState.accent2 = plan.accent2;
+        tplState.ratio = plan.ratio;
+        tplState.bgm = plan.bgm;
+        tplState.sceneDur = plan.sceneDur;
+        tplState.sceneCaptions = plan.sceneCaptions;
+        tplState.curTime = 0;
+        syncTplInputsFromState();
+        if ($("tplAiReason")) {
+          const tag = plan.aiPowered ? "🤖 Cloud AI đã thiết kế riêng" : "✨ AI đã dựng";
+          $("tplAiReason").textContent = `${tag} [${plan.backdropStyle} · ${plan.overlayStyle} · ${plan.transitionStyle}]: ${plan.reason}`;
+          $("tplAiReason").style.display = "block";
+        }
+        showToast(plan.aiPowered ? "🤖 Cloud AI đã thiết kế mẫu Video độc quyền theo đúng ý bạn!" : "✨ AI đã dựng xong mẫu Video!");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ AI Tự Thiết Kế Mẫu";
+      }
+    };
+    $("btnTplAiGen").onclick = runTplAiDirector;
+    if ($("tplAiPrompt")) {
+      $("tplAiPrompt").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); runTplAiDirector(); }
+      });
+    }
+  }
+
+  // Export AI Motion Template to Silky H.264 MP4 + Audio straight into user's chosen folder!
+  if ($("btnTplExport")) {
+    $("btnTplExport").onclick = async () => {
+      if (tplState.exporting || !window.VideoTemplateStudio) return;
+      if (exportDestMode === "folder" && exportDirHandle) await ensureDirPermission(exportDirHandle);
+
+      tplState.exporting = true;
+      stopTplLoop();
+      const c = $("tplCanvas");
+      const ctx = c.getContext("2d");
+      const introDur = tplState.templateId === "tiktok-fast-cut" ? 1.2 : 2.6;
+      const outroDur = 3.2;
+      const totalDur = introDur + Math.max(1, tplState.media.length) * tplState.sceneDur + outroDur;
+      const fps = window.innerWidth <= 980 ? 30 : 60;
+      const { mime: chosenMime, ext } = pickBestVideoMime();
+
+      $("loadingOverlay").classList.add("render-lite");
+      setLoading(true, `Đang xuất Video AI Mẫu (${fps}fps H.264)...`, 0);
+
+      let audioCtx = null;
+      let stopSynth = () => {};
+      let customSrc = null;
+
+      try {
+        const stream = c.captureStream(fps);
+        const track = stream.getVideoTracks()[0];
+
+        // Attach AI Procedural BGM OR Custom MP3!
+        if (tplState.bgm && tplState.bgm !== "none") {
+          try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === "suspended") await audioCtx.resume();
+            const dest = audioCtx.createMediaStreamDestination();
+            if (tplState.bgm === "custom" && tplState.customBgmFile) {
+              const ab = await tplState.customBgmFile.arrayBuffer();
+              const buf = await audioCtx.decodeAudioData(ab.slice(0));
+              customSrc = audioCtx.createBufferSource();
+              customSrc.buffer = buf;
+              customSrc.loop = true;
+              const g = audioCtx.createGain();
+              g.gain.value = 0.55;
+              customSrc.connect(g);
+              g.connect(dest);
+              customSrc.start(0);
+            } else {
+              stopSynth = window.VideoTemplateStudio.startProceduralBgm(audioCtx, dest, tplState.bgm, totalDur);
+            }
+            dest.stream.getAudioTracks().forEach((at) => stream.addTrack(at));
+          } catch (_) {}
+        }
+
+        const chunks = [];
+        const recOpts = { videoBitsPerSecond: fps >= 50 ? 16000000 : 10000000 };
+        if (chosenMime) recOpts.mimeType = chosenMime;
+        const rec = new MediaRecorder(stream, recOpts);
+        rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        const doneP = new Promise((r) => { rec.onstop = r; });
+
+        // Reset any video slides to 0s
+        tplState.media.forEach((m) => { if (m.type === "video" && m.el) { m.el.currentTime = 0; m.el.play().catch(() => {}); } });
+
+        window.VideoTemplateStudio.renderFrame(ctx, c.width, c.height, 0, tplState);
+        if (track && typeof track.requestFrame === "function") track.requestFrame();
+        rec.start(1000);
+
+        const startMs = performance.now();
+        let lastUi = 0;
+        await new Promise((resolve) => {
+          const step = (now) => {
+            const elapsed = (now - startMs) / 1000;
+            if (elapsed >= totalDur) { resolve(); return; }
+            window.VideoTemplateStudio.renderFrame(ctx, c.width, c.height, elapsed, tplState);
+            if (track && typeof track.requestFrame === "function") track.requestFrame();
+            if (now - lastUi > 250) {
+              lastUi = now;
+              const pct = Math.min(1, elapsed / totalDur);
+              setLoading(true, `Đang xuất Video AI Mẫu (${Math.round(pct * 100)}%)...`, pct);
+            }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
+
+        rec.stop();
+        await doneP;
+
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: chosenMime || "video/webm" });
+          const ts = new Date().toISOString().replace(/[:.T-]/g, "").slice(0, 14);
+          const safeName = (tplState.title || "NDL_AI_Video").replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]+/g, "_").slice(0, 28);
+          const res = await saveBlob(blob, `${safeName}_${ts}.${ext}`);
+          showToast(res.where ? `Đã xuất Video AI vào ${res.where}!` : `Đã xuất Video AI Mẫu mượt (.${ext})!`);
+        }
+      } catch (err) {
+        showToast("Lỗi xuất Video AI: " + err.message);
+      } finally {
+        stopSynth();
+        if (customSrc) { try { customSrc.stop(); } catch (_) {} }
+        if (audioCtx) { try { audioCtx.close(); } catch (_) {} }
+        tplState.exporting = false;
+        $("loadingOverlay").classList.remove("render-lite");
+        setLoading(false);
+        startTplLoop();
+      }
+    };
+  }
 
   // --- Mobile Bottom Nav (4 Crisp Lightroom Mobile Tabs: LUTs | AI | Chỉnh | Log) ---
   $("panelLuts").classList.add("mob-show-luts");
