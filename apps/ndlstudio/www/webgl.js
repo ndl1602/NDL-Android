@@ -283,6 +283,7 @@ window.WebGLStudio = (() => {
     uniform float u_splitEnabled;
     uniform float u_showOriginal;
     uniform float u_skipSpatial;
+    uniform float u_useOrigSrc;
 
     vec3 sample3DLUT(sampler2D lutTex, vec3 color, float size) {
       vec3 c = clamp(color, 0.0, 1.0);
@@ -363,7 +364,7 @@ window.WebGLStudio = (() => {
         return;
       }
 
-      vec4 mid = texture2D(u_midTex, fboUV);
+      vec4 mid = u_useOrigSrc > 0.5 ? texture2D(u_origTex, v_tex) : texture2D(u_midTex, fboUV);
       vec3 color = mid.rgb;
 
       // 1. Camera Input Log Profile LUT & Sony ZV-E10 Skin Calibration
@@ -474,10 +475,18 @@ window.WebGLStudio = (() => {
       if (u_skipSpatial < 0.5) {
         if (u_mist > 0.001 || u_halation > 0.001 || u_ortonGlow > 0.001) {
           vec2 px = (1.0 / max(u_texSize, vec2(1.0))) * (u_ortonGlow > 0.001 ? 10.5 : 7.5);
-          vec3 b1 = texture2D(u_midTex, clamp(fboUV + vec2( px.x,  px.y), 0.001, 0.999)).rgb;
-          vec3 b2 = texture2D(u_midTex, clamp(fboUV + vec2(-px.x,  px.y), 0.001, 0.999)).rgb;
-          vec3 b3 = texture2D(u_midTex, clamp(fboUV + vec2( px.x, -px.y), 0.001, 0.999)).rgb;
-          vec3 b4 = texture2D(u_midTex, clamp(fboUV + vec2(-px.x, -px.y), 0.001, 0.999)).rgb;
+          vec3 b1, b2, b3, b4;
+          if (u_useOrigSrc > 0.5) {
+            b1 = texture2D(u_origTex, clamp(v_tex + vec2( px.x,  px.y), 0.001, 0.999)).rgb;
+            b2 = texture2D(u_origTex, clamp(v_tex + vec2(-px.x,  px.y), 0.001, 0.999)).rgb;
+            b3 = texture2D(u_origTex, clamp(v_tex + vec2( px.x, -px.y), 0.001, 0.999)).rgb;
+            b4 = texture2D(u_origTex, clamp(v_tex + vec2(-px.x, -px.y), 0.001, 0.999)).rgb;
+          } else {
+            b1 = texture2D(u_midTex, clamp(fboUV + vec2( px.x,  px.y), 0.001, 0.999)).rgb;
+            b2 = texture2D(u_midTex, clamp(fboUV + vec2(-px.x,  px.y), 0.001, 0.999)).rgb;
+            b3 = texture2D(u_midTex, clamp(fboUV + vec2( px.x, -px.y), 0.001, 0.999)).rgb;
+            b4 = texture2D(u_midTex, clamp(fboUV + vec2(-px.x, -px.y), 0.001, 0.999)).rgb;
+          }
           vec3 avgB = (b1 + b2 + b3 + b4) * 0.25;
           float bMask = smoothstep(0.58, 1.0, dot(avgB, vec3(0.2126, 0.7152, 0.0722)));
           vec3 bloom = avgB * bMask;
@@ -613,7 +622,7 @@ window.WebGLStudio = (() => {
         "u_sonySkinFix", "u_calRedHue", "u_calBlueSat", "u_ortonGlow", "u_clippingWarn",
         "u_radialExp", "u_bokehCenter", "u_skyExp", "u_skyTemp",
         "u_mist", "u_halation", "u_fade", "u_vignette", "u_grain", "u_time",
-        "u_splitPos", "u_splitEnabled", "u_showOriginal", "u_skipSpatial",
+        "u_splitPos", "u_splitEnabled", "u_showOriginal", "u_skipSpatial", "u_useOrigSrc",
       ]) {
         this.uc[n] = gl.getUniformLocation(this.colorProg, n);
       }
@@ -768,37 +777,39 @@ window.WebGLStudio = (() => {
       const skipPass1 = opts.skipSpatial || !hasSpatialWork ? 1.0 : 0.0;
       const skip = opts.skipSpatial ? 1.0 : 0.0;
 
-      // === PASS 1: Spatial -> FBO (midTex) ===
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-      gl.viewport(0, 0, this.imgWidth, this.imgHeight);
-      gl.useProgram(this.spatialProg);
-      this._bindQuad(this.spatialProg);
+      // === PASS 1: Spatial -> FBO (SKIPPED COMPLETELY when no spatial work -> 2x GPU Speed!) ===
+      if (skipPass1 < 0.5) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.viewport(0, 0, this.imgWidth, this.imgHeight);
+        gl.useProgram(this.spatialProg);
+        this._bindQuad(this.spatialProg);
 
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
 
-      gl.uniform2f(this.us.u_texSize, this.imgWidth, this.imgHeight);
-      gl.uniform1f(this.us.u_skipSpatial, skipPass1);
-      gl.uniform1f(this.us.u_straighten, ((state.straighten || 0) * Math.PI) / 180.0);
-      gl.uniform1f(this.us.u_kit1650Fix, state.kit1650Fix ? 1.0 : 0.0);
-      gl.uniform1f(this.us.u_caFix, (state.caFix || 0) / 100.0);
+        gl.uniform2f(this.us.u_texSize, this.imgWidth, this.imgHeight);
+        gl.uniform1f(this.us.u_skipSpatial, 0.0);
+        gl.uniform1f(this.us.u_straighten, ((state.straighten || 0) * Math.PI) / 180.0);
+        gl.uniform1f(this.us.u_kit1650Fix, state.kit1650Fix ? 1.0 : 0.0);
+        gl.uniform1f(this.us.u_caFix, (state.caFix || 0) / 100.0);
 
-      gl.uniform1f(this.us.u_bokehAmt, (state.bokehAmt || 0) / 100.0);
-      gl.uniform1f(this.us.u_bokehRadius, (state.bokehRadius ?? 36) / 100.0);
-      gl.uniform2f(this.us.u_bokehCenter, state.bokehX ?? 0.5, state.bokehY ?? 0.42);
-      gl.uniform1f(this.us.u_bokehLight, (state.bokehLight || 35) / 100.0);
+        gl.uniform1f(this.us.u_bokehAmt, (state.bokehAmt || 0) / 100.0);
+        gl.uniform1f(this.us.u_bokehRadius, (state.bokehRadius ?? 36) / 100.0);
+        gl.uniform2f(this.us.u_bokehCenter, state.bokehX ?? 0.5, state.bokehY ?? 0.42);
+        gl.uniform1f(this.us.u_bokehLight, (state.bokehLight || 35) / 100.0);
 
-      gl.uniform1f(this.us.u_skinSmooth, (state.skinSmooth || 0) / 100.0);
-      gl.uniform1f(this.us.u_skinBright, (state.skinBright || 0) / 100.0);
-      gl.uniform1f(this.us.u_skinRosy, (state.skinRosy || 0) / 100.0);
-      gl.uniform1f(this.us.u_faceLight, (state.faceLight || 0) / 100.0);
-      gl.uniform1f(this.us.u_eyeSparkle, (state.eyeSparkle || 0) / 100.0);
+        gl.uniform1f(this.us.u_skinSmooth, (state.skinSmooth || 0) / 100.0);
+        gl.uniform1f(this.us.u_skinBright, (state.skinBright || 0) / 100.0);
+        gl.uniform1f(this.us.u_skinRosy, (state.skinRosy || 0) / 100.0);
+        gl.uniform1f(this.us.u_faceLight, (state.faceLight || 0) / 100.0);
+        gl.uniform1f(this.us.u_eyeSparkle, (state.eyeSparkle || 0) / 100.0);
 
-      gl.uniform1f(this.us.u_denoise, (state.denoise || 0) / 100.0);
-      gl.uniform1f(this.us.u_sharpen, (state.sharpen || 0) / 100.0);
-      gl.uniform1f(this.us.u_clarity, (state.clarity || 0) / 100.0);
+        gl.uniform1f(this.us.u_denoise, (state.denoise || 0) / 100.0);
+        gl.uniform1f(this.us.u_sharpen, (state.sharpen || 0) / 100.0);
+        gl.uniform1f(this.us.u_clarity, (state.clarity || 0) / 100.0);
 
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
 
       // === PASS 2: Color Grading -> Screen Canvas ===
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -806,8 +817,13 @@ window.WebGLStudio = (() => {
       gl.useProgram(this.colorProg);
       this._bindQuad(this.colorProg);
 
-      gl.activeTexture(gl.TEXTURE4);
-      gl.bindTexture(gl.TEXTURE_2D, this.midTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
+      if (skipPass1 < 0.5) {
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, this.midTex);
+      }
+      gl.uniform1f(this.uc.u_useOrigSrc, skipPass1);
 
       gl.uniform2f(this.uc.u_texSize, this.imgWidth, this.imgHeight);
       gl.uniform1f(this.uc.u_profileSize, this.profileSize);
