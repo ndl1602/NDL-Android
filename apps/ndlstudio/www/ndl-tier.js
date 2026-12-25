@@ -11,12 +11,5 @@
       var up = document.getElementById('expUpscale2x');
       if (up) { up.checked = false; up.disabled = true; up.title = 'Bản Lite tắt Upscale 4K để bảo vệ RAM máy tầm trung'; }
     }
-    var backBtn = document.getElementById('btnBackHome');
-    window.NDLOnBack = function(){
-      var openModal = document.querySelector('.modal.visible');
-      if (openModal) { openModal.classList.remove('visible'); return true; }
-      if (backBtn && backBtn.style.display !== 'none') { backBtn.click(); return true; }
-      return false;
-    };
   });
 })();

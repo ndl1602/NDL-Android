@@ -1,8 +1,65 @@
-/* NDL Android bridge — routes <a download> / blob saves to the native Gallery. (c) 2026 Nguyễn Đức Lương */
+/* NDL Android bridge — routes <a download> / blob saves to Gallery/Downloads + Native Voice & TTS helpers. (c) 2026 Nguyễn Đức Lương */
 (function () {
   var B = window.NDLBridge;
   window.NDL_NATIVE = Boolean(B);
   window.NDL_TIER = (B && B.getTier && B.getTier()) || (new URLSearchParams(location.search).get("tier")) || "pro";
+
+  var _voiceWaiter = null;
+  window.__ndlVoiceCallback = function (err, text) {
+    var fn = _voiceWaiter;
+    _voiceWaiter = null;
+    if (fn) fn(err, text || "");
+  };
+
+  window.NDLListenVoice = function (lang, prompt) {
+    return new Promise(function (resolve, reject) {
+      if (B && B.startVoiceInput) {
+        _voiceWaiter = function (err, txt) {
+          if (err && err !== "cancelled") reject(new Error(err));
+          else resolve(txt || "");
+        };
+        B.startVoiceInput(lang || "vi-VN", prompt || "Đang nghe...");
+        return;
+      }
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { reject(new Error("Thiết bị chưa hỗ trợ nhận diện giọng nói.")); return; }
+      var sr = new SR();
+      sr.lang = lang || "vi-VN";
+      sr.interimResults = false;
+      sr.continuous = false;
+      var out = "";
+      sr.onresult = function (ev) {
+        for (var i = 0; i < ev.results.length; i++) out += ev.results[i][0].transcript;
+      };
+      sr.onerror = function (ev) { reject(new Error(ev.error || "mic_error")); };
+      sr.onend = function () { resolve(out.trim()); };
+      sr.start();
+    });
+  };
+
+  window.NDLSpeakText = function (text, lang, rate) {
+    var clean = String(text || "").replace(/[*#_`~>]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    if (B && B.speak) {
+      B.speak(clean, lang || "vi-VN", Number(rate || 1.05));
+      return;
+    }
+    if (window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(clean);
+        u.lang = lang || "vi-VN";
+        u.rate = Number(rate || 1.05);
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+  };
+
+  window.NDLStopSpeak = function () {
+    if (B && B.stopSpeak) { B.stopSpeak(); return; }
+    if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  };
+
   if (!B) return;
 
   function abToB64(u8) {

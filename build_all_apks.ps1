@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -137,12 +137,12 @@ $EDITIONS = @(
     IconSrc    = "D:\AGENT LUONG\Projects\LuminaProCamera\Resources\Assets.xcassets\AppIcon.appiconset\AppIcon.png"
   },
   @{
-    OutName    = "NDLStudio_v2.5_Android_Lite.apk"
+    OutName    = "NDLStudio_v3.0_Android_Lite.apk"
     Pkg        = "com.luongai.ndlstudio.lite"
     Label      = "NDL Studio Lite"
     MinSdk     = 24
-    VerCode    = 250
-    VerName    = "2.5.0-lite"
+    VerCode    = 300
+    VerName    = "3.0.0-lite"
     Tier       = "lite"
     Album      = "NDLStudio"
     BgColor    = "#090a0d"
@@ -153,12 +153,12 @@ $EDITIONS = @(
     IconSrc    = "D:\AGENT LUONG\Projects\zve10-lut-studio\static\icon-512.png"
   },
   @{
-    OutName    = "NDLStudio_v2.5_Android_Pro.apk"
+    OutName    = "NDLStudio_v3.0_Android_Pro.apk"
     Pkg        = "com.luongai.ndlstudio.pro"
     Label      = "NDL Studio PRO"
     MinSdk     = 29
-    VerCode    = 251
-    VerName    = "2.5.0-pro"
+    VerCode    = 301
+    VerName    = "3.0.0-pro"
     Tier       = "pro"
     Album      = "NDLStudio"
     BgColor    = "#090a0d"
@@ -244,6 +244,8 @@ public final class AppConfig {
     public static final String ALBUM = "$($ed.Album)";
     public static final String BG_COLOR = "$($ed.BgColor)";
     public static final boolean FULLSCREEN = $($ed.Fullscreen);
+    public static final boolean CLEARTEXT = false;
+    public static final boolean ALLOW_REMOTE_NAV = false;
     public static final String ASSET_HOST = "$($ed.AssetHost)";
     public static final String START_URL = "$($ed.StartUrl)";
     public static final String INDEX_FILE = "index.html";
